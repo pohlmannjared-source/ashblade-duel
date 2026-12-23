@@ -1,0 +1,3 @@
+#!/bin/bash
+# tools/mont.sh out cols width files...
+G=~/Downloads/Godot_v4.7.2-stable_win64_console.exe; timeout 40 $G --headless --path . -s tools/montage.gd -- "$@" >/dev/null 2>&1

@@ -1,0 +1,334 @@
+class_name Rig extends Node3D
+## Procedural animation rig. A pose is a list of numbers (see CH); this solves IK for arms and legs,
+## then simulates coat, hair, scarf and cape. Space: root at the feet, +Z forward, +X = the fighter's left.
+## Angles in degrees, azimuth 0 = straight ahead, + = to the left. Lengths in metres at scale 1.
+
+enum {HX, HY, HZ, HYAW, HPIT, HROL, CYAW, CPIT, CROL, RAZ, RR, RH, BAZ, BEL, LAZ, LR, LH, L2H, LFX, LFZ, LFL, LFY, RFX, RFZ, RFL, RFY, SPIN, LOOK, AIR, FLIP, TILT, LBAZ, LBEL, N}
+const CH := {
+	hx = HX, hy = HY, hz = HZ, hyaw = HYAW, hpit = HPIT, hrol = HROL, # hip offset and rotation
+	cyaw = CYAW, cpit = CPIT, crol = CROL,                            # chest rotation
+	raz = RAZ, rr = RR, rh = RH, baz = BAZ, bel = BEL,                # sword hand (azimuth, radius, height) and blade direction
+	laz = LAZ, lr = LR, lh = LH, l2h = L2H,                           # free hand; l2h = 1 puts it on the hilt
+	lfx = LFX, lfz = LFZ, lfl = LFL, lfy = LFY, rfx = RFX, rfz = RFZ, rfl = RFL, rfy = RFY, # feet: x, z, lift, yaw
+	spin = SPIN, look = LOOK,
+	lbaz = LBAZ, lbel = LBEL,                                         # direction of the second blade, in the left hand
+	air = AIR, flip = FLIP, tilt = TILT}                              # whole body: height off the ground, somersault (+ = forwards) and cartwheel around the hips
+const ANGLES := [HYAW, CYAW, RAZ, BAZ, BEL, LAZ, LFY, RFY, SPIN, FLIP, TILT, LBAZ, LBEL]
+const DL := Vector3(0.72, -0.69, 0.0)
+
+var sk: Skeleton3D
+var model: Node3D
+var weapon: Node3D
+var weapon2: Node3D         ## the left-hand blade, for fighters who carry two
+var s := 1.0
+var grip_gap := 0.1
+var blade_from := 0.1
+var blade_to := 0.9
+var tip := Vector3.ZERO
+var base := Vector3.ZERO
+var grip_w := Vector3.ZERO
+var tip2 := Vector3.ZERO
+var base2 := Vector3.ZERO
+var grip2_w := Vector3.ZERO
+var chest_w := Vector3.ZERO
+var head_w := Vector3.ZERO
+var wind := Vector3.ZERO
+var offset := Vector3.ZERO  ## extra shift of the whole body: jump height and hit shake
+var foot_w := [Vector3.ZERO, Vector3.ZERO]
+var knee_w := [Vector3.ZERO, Vector3.ZERO]
+
+var _b := {}
+var _g0: Array[Transform3D] = []
+var _loc0: Array[Transform3D] = []
+var _g: Array[Transform3D] = []
+var _par: PackedInt32Array
+var _j := {}
+var _chains: Array[Dictionary] = []
+var _prev_h := {R = Vector3(0, 0, 1), L = Vector3(0, 0, 1)}
+var _wide := 1.0
+var _fresh := true
+
+func setup(who: String, weapon_name: String, dual := false) -> void:
+	var meta: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/models/%s.json" % who))
+	model = load("res://assets/models/%s.glb" % who).instantiate()
+	add_child(model)
+	Mats.apply(model, who)
+	sk = model.find_children("*", "Skeleton3D", true, false)[0]
+	for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		mi.extra_cull_margin = 1.5
+		mi.lod_bias = 1.0; mi.layers = 3
+	weapon = load("res://assets/models/%s.glb" % weapon_name).instantiate()
+	add_child(weapon)
+	Mats.apply(weapon, who)
+	for mi: MeshInstance3D in weapon.find_children("*", "MeshInstance3D", true, false): mi.layers = 3
+	if dual: weapon2 = weapon.duplicate(); add_child(weapon2)
+	for i in sk.get_bone_count():
+		_g0.append(sk.get_bone_global_rest(i)); _loc0.append(sk.get_bone_rest(i)); _par.append(sk.get_bone_parent(i))
+		_b[sk.get_bone_name(i).replace("_L", ".L").replace("_R", ".R") if not sk.get_bone_name(i).contains(".") else sk.get_bone_name(i)] = i
+	_g = _g0.duplicate()
+	for n in meta.joints: _j[n] = Vector3(meta.joints[n][0], meta.joints[n][1], meta.joints[n][2])
+	pass
+	s = J("hips").y
+	_wide = J("uparm.L").x / (0.178 * s)
+	for c in meta.chains:
+		var ids: Array[int] = []
+		for n in c.bones: ids.append(_b[n])
+		var pts: Array[Vector3] = []
+		for n in c.bones: pts.append(_j[n])
+		pts.append(_v(c.tip))
+		var len_: Array[float] = []
+		for i in ids.size(): len_.append(pts[i].distance_to(pts[i + 1]))
+		_chains.append({ids = ids, rest = pts, len = len_, parent = _b[c.parent], kind = c.kind, stiff = float(c.stiff), p = pts.duplicate(), q = pts.duplicate()})
+
+func _v(a: Array) -> Vector3: return Vector3(a[0], a[1], a[2])
+
+func J(n: String) -> Vector3: return _j[n]
+
+func reset_cloth() -> void: _fresh = true
+
+static func _frame(x: Vector3, y: Vector3) -> Basis:
+	x = x.normalized()
+	y = (y - x * x.dot(y))
+	y = y.normalized() if y.length_squared() > 1e-8 else x.cross(Vector3(0.31, 0.2, 0.9)).normalized()
+	return Basis(x, y, x.cross(y))
+
+static func _euler(yaw: float, pit: float, rol: float) -> Basis:
+	return Basis(Vector3.UP, deg_to_rad(yaw)) * Basis(Vector3.RIGHT, deg_to_rad(pit)) * Basis(Vector3.BACK, deg_to_rad(rol))
+
+func _put(name_: String, delta: Basis, pos: Vector3) -> void:
+	var i: int = _b[name_]
+	_g[i] = Transform3D(delta * _g0[i].basis, pos)
+
+static func _elbow(a: Vector3, t: Vector3, la: float, lb: float, pole: Vector3) -> Vector3:
+	var d := t - a
+	var l := clampf(d.length(), absf(la - lb) + 0.01, (la + lb) * 0.998)
+	var u := d.normalized()
+	var x := (la * la - lb * lb + l * l) / (2.0 * l)
+	var h := sqrt(maxf(la * la - x * x, 0.0))
+	var p := pole - u * pole.dot(u)
+	return a + u * x + p.normalized() * h
+
+func apply_pose(p: PackedFloat32Array, look_at_w: Vector3, dt: float) -> void:
+	var piv := Vector3(p[HX], 1.0 + minf(p[HY], 0.1), p[HZ]) * s
+	var whole := Basis(Vector3.RIGHT, deg_to_rad(p[FLIP])) * Basis(Vector3.BACK, deg_to_rad(p[TILT]))
+	transform = Transform3D(whole, piv - whole * piv + Vector3(0, p[AIR], 0) + offset)
+	var inv := sk.global_transform.affine_inverse()
+	var spin := Basis(Vector3.UP, deg_to_rad(p[SPIN]))
+	# legs decide how low the hips must sit
+	var hb := _euler(p[HYAW], p[HPIT], p[HROL])
+	var hip := Vector3(p[HX], 1.0 + p[HY], p[HZ]) * s
+	var ank := []
+	for side in 2:
+		var o := LFX if side == 0 else RFX
+		ank.append(Vector3(p[o], J("foot.L").y / s + p[o + 2], p[o + 1]) * s)
+	var la: float = J("thigh.L").distance_to(J("shin.L"))
+	var lb: float = J("shin.L").distance_to(J("foot.L"))
+	for k in 2:
+		for side in 2:
+			var off: Vector3 = J("thigh.L") - J("hips")
+			if side == 1: off.x = -off.x
+			var th := hip + hb * off
+			var d: Vector3 = ank[side] - th
+			var flat := Vector2(d.x, d.z).length()
+			var mx := (la + lb) * 0.985
+			if flat < mx * 0.98:
+				var over := -d.y - sqrt(mx * mx - flat * flat)
+				if over > 0.0: hip.y -= over
+	var cb := _euler(p[CYAW], p[CPIT], p[CROL])
+	var mid := Basis(hb.get_rotation_quaternion().slerp(cb.get_rotation_quaternion(), 0.5))
+	_put("hips", spin * hb, spin * hip)
+	var spine := hip + hb * (J("spine") - J("hips"))
+	_put("spine", spin * mid, spin * spine)
+	var chest := spine + mid * (J("chest") - J("spine"))
+	_put("chest", spin * cb, spin * chest)
+	# head looks at the opponent
+	var neck := chest + cb * (J("neck") - J("chest"))
+	var head_est := spin * (neck + Vector3(0, 0.15 * s, 0))
+	var ld := (inv * look_at_w - head_est)
+	var lb_ := cb
+	if p[LOOK] > 0.01 and ld.length() > 0.3:
+		ld = spin.inverse() * ld.normalized()
+		var rel := cb.inverse() * ld
+		var yaw := clampf(atan2(rel.x, rel.z), -1.25, 1.25)
+		var pit := clampf(-asin(clampf(rel.y, -1, 1)), -0.6, 0.6)
+		lb_ = cb * Basis(Vector3.UP, yaw * p[LOOK]) * Basis(Vector3.RIGHT, pit * p[LOOK])
+	var nb := Basis(cb.get_rotation_quaternion().slerp(lb_.get_rotation_quaternion(), 0.4))
+	_put("neck", spin * nb, spin * neck)
+	var head := neck + nb * (J("head") - J("neck"))
+	_put("head", spin * lb_, spin * head)
+	# --- arms
+	var axis := Vector3(chest.x, 0, chest.z)
+	var az := deg_to_rad(p[RAZ])
+	var grip := axis + Vector3(sin(az) * p[RR], p[RH], cos(az) * p[RR]) * Vector3(s, s, s)
+	var ba := deg_to_rad(p[BAZ]); var be := deg_to_rad(p[BEL])
+	var blade := Vector3(sin(ba) * cos(be), sin(be), cos(ba) * cos(be))
+	var laz := deg_to_rad(p[LAZ])
+	var lgrip := axis + Vector3(sin(laz) * p[LR], p[LH], cos(laz) * p[LR]) * s
+	lgrip = lgrip.lerp(grip - blade * grip_gap, p[L2H])
+	var hand_dir := _arm("R", -1.0, grip, blade, 1.0, chest, cb, spin)
+	var blade2 := blade; var hold2 := p[L2H]
+	if weapon2:
+		var a2 := deg_to_rad(p[LBAZ]); var e2 := deg_to_rad(p[LBEL])
+		blade2 = Vector3(sin(a2) * cos(e2), sin(e2), cos(a2) * cos(e2)); hold2 = 1.0
+	var hand_dir2 := _arm("L", 1.0, lgrip, blade2, hold2, chest, cb, spin)
+	# --- legs
+	for side in 2:
+		var sfx := "L" if side == 0 else "R"
+		var sg := 1.0 if side == 0 else -1.0
+		var m := Vector3(sg, 1, 1)
+		var o := LFX if side == 0 else RFX
+		var th := hip + hb * ((J("thigh.L") - J("hips")) * m)
+		var fy := deg_to_rad(p[o + 3])
+		var an: Vector3 = ank[side]
+		var fwd := (Vector3(sin(fy), 0, cos(fy)) + hb.z * 0.7).normalized()
+		var kn := _elbow(th, an, la, lb, fwd + Vector3(sg * 0.12, 0, 0))
+		var dn := an - kn
+		an = kn + dn.normalized() * lb
+		var r1: Vector3 = (J("shin.L") - J("thigh.L")) * m
+		var r2: Vector3 = (J("foot.L") - J("shin.L")) * m
+		var pole := fwd
+		_put("thigh." + sfx, spin * _frame(kn - th, pole) * _frame(r1, Vector3.BACK).transposed(), spin * th)
+		_put("shin." + sfx, spin * _frame(an - kn, pole) * _frame(r2, Vector3.BACK).transposed(), spin * kn)
+		var lift := clampf(p[o + 2] * 2.4, 0.0, 0.9)
+		var fb := Basis(Vector3.UP, fy) * Basis(Vector3.RIGHT, lift)
+		_put("foot." + sfx, spin * fb, spin * an)
+		_put("toe." + sfx, spin * fb * Basis(Vector3.RIGHT, -lift * 0.4), spin * (an + fb * ((J("toe.L") - J("foot.L")) * m)))
+	# --- write bones (body), then cloth
+	for n: String in _b:
+		var i: int = _b[n]
+		if n.contains("_"): continue
+		var pi := _par[i]
+		sk.set_bone_pose(i, (_g[pi].affine_inverse() * _g[i]) if pi >= 0 else _g[i])
+	var wx := spin * _frame(blade, hand_dir)
+	weapon.transform = Transform3D(Basis(wx.y, wx.x, -wx.z), spin * grip)
+	var gt := sk.global_transform
+	if weapon2:
+		var w2 := spin * _frame(blade2, hand_dir2)
+		weapon2.transform = Transform3D(Basis(w2.y, w2.x, -w2.z), spin * lgrip)
+		tip2 = gt * (spin * (lgrip + blade2 * blade_to)); base2 = gt * (spin * (lgrip + blade2 * blade_from)); grip2_w = gt * (spin * lgrip)
+	tip = gt * (spin * (grip + blade * blade_to)); base = gt * (spin * (grip + blade * blade_from)); grip_w = gt * (spin * grip)
+	for i in 2: foot_w[i] = gt * _g[_b["foot.L" if i == 0 else "foot.R"]].origin; knee_w[i] = gt * _g[_b["shin.L" if i == 0 else "shin.R"]].origin
+	chest_w = gt * (spin * (chest + cb * Vector3(0, 0.12 * s, 0))); head_w = gt * (spin * (head + Vector3(0, 0.1 * s, 0)))
+	_cloth(dt)
+
+func _arm(sfx: String, sg: float, grip: Vector3, blade: Vector3, hold: float, chest: Vector3, cb: Basis, spin: Basis) -> Vector3:
+	var m := Vector3(sg, 1, 1)
+	var jr := func(n: String) -> Vector3: return _j[n + ".L"] * m
+	var cl: Vector3 = chest + cb * (jr.call("clav") - J("chest"))
+	var r_cl: Vector3 = jr.call("uparm") - jr.call("clav")
+	var sh := cl + cb * r_cl
+	var nd := (cb * r_cl.normalized() + (grip - sh).normalized() * 0.30 + Vector3(0, maxf(0.0, grip.y - sh.y) * 0.5, 0)).normalized()
+	var cd := Basis(Quaternion((cb * r_cl).normalized(), nd)) * cb
+	_put("clav." + sfx, spin * cd, spin * cl)
+	sh = cl + cd * r_cl
+	var la: float = J("uparm.L").distance_to(J("foarm.L"))
+	var lb: float = J("foarm.L").distance_to(J("hand.L"))
+	var over := clampf((grip.y - sh.y) / (0.4 * s), 0.0, 1.0)
+	var pole := cb * Vector3(sg * (0.55 + 0.5 * over), -0.8 + 0.7 * over, -0.45 + 0.4 * over)
+	var rd := DL * m
+	var gl := (DL * 0.078 + Vector3(0.69, 0.72, 0) * -0.026) * m * s
+	var rest_hand := _frame(rd, Vector3.BACK)
+	var wr := grip - (grip - sh).normalized() * 0.09 * s
+	var el := Vector3.ZERO
+	var hd := Basis.IDENTITY
+	var fd := Vector3.ZERO
+	for k in 3:
+		el = _elbow(sh, wr, la, lb, pole)
+		fd = (wr - el).normalized() if k > 0 else (grip - el).normalized()
+		# blade (or relaxed thumb) direction seen from this wrist, limited to what a wrist can do
+		var up := (cb * Vector3(-sg * 0.35, 0.75, 0.45)).lerp(blade, hold).normalized()
+		var h := up.cross(fd).cross(up)
+		h = h.normalized() if h.length() > 0.12 else fd
+		var ang := fd.angle_to(h)
+		if ang > 0.8: h = fd.slerp(h, 0.8 / ang)
+		hd = _frame(h, up) * rest_hand.transposed()
+		wr = grip - hd * gl
+	el = _elbow(sh, wr, la, lb, pole)
+	var w2 := el + (wr - el).normalized() * lb
+	var bend := pole - (w2 - sh).normalized() * pole.dot((w2 - sh).normalized())
+	var ru: Vector3 = jr.call("foarm") - jr.call("uparm")
+	var rf: Vector3 = jr.call("hand") - jr.call("foarm")
+	_put("uparm." + sfx, spin * _frame(el - sh, bend) * _frame(ru, Vector3.FORWARD).transposed(), spin * sh)
+	var thumb := hd * Vector3.BACK
+	var tw := bend.normalized().lerp(-thumb, 0.55)
+	_put("foarm." + sfx, spin * _frame(w2 - el, tw) * _frame(rf, Vector3.FORWARD).transposed(), spin * el)
+	_put("hand." + sfx, spin * hd, spin * w2)
+	var out := hd * rd
+	out = out - blade * out.dot(blade)
+	if out.length() > 0.15: _prev_h[sfx] = out.normalized()
+	return _prev_h[sfx]
+
+func _cloth(dt: float) -> void:
+	var gt := sk.global_transform
+	var gi := gt.affine_inverse()
+	dt = clampf(dt, 0.0, 0.034)
+	var caps: Array = []
+	for sfx in ["L", "R"]:
+		caps.append([gt * _g[_b["thigh." + sfx]].origin, gt * _g[_b["shin." + sfx]].origin, (0.108 if _wide < 1.1 else 0.128) * s])
+		caps.append([gt * _g[_b["shin." + sfx]].origin, gt * _g[_b["foot." + sfx]].origin, (0.088 if _wide < 1.1 else 0.10) * s])
+	var tor := [gt * (_g[_b["hips"]].origin), gt * (_g[_b["neck"]].origin), (0.150 if _wide < 1.1 else 0.215) * s]
+	var hd: Transform3D = gt * _g[_b["head"]]
+	var headc := gt * (_g[_b["head"]].origin) + (hd.basis * _g0[_b["head"]].basis.inverse()) * Vector3(0, 0.10, 0) * s
+	var floor_y := get_parent_node_3d().global_position.y + 0.03
+	for c in _chains:
+		var pi: int = c.parent
+		var rot := (gt.basis * _g[pi].basis * _g0[pi].basis.inverse()).orthonormalized()
+		var po := gt * _g[pi].origin
+		var rest: Array[Vector3] = c.rest; var P: Array[Vector3] = c.p; var Q: Array[Vector3] = c.q
+		var ids: Array[int] = c.ids; var ln: Array[float] = c.len
+		var skirt: bool = c.kind == "skirt"
+		var n := ids.size()
+		var anchor := po + rot * (rest[0] - _g0[pi].origin)
+		if _fresh or P[0].distance_squared_to(anchor) > 1.5:
+			for i in n + 1:
+				P[i] = po + rot * (rest[i] - _g0[pi].origin); Q[i] = P[i]
+		P[0] = anchor; Q[0] = anchor
+		var r := rot
+		var damp := pow(0.004 if skirt else 0.008, dt)
+		var grav := (Vector3(0, -9.0, 0) + wind * (0.6 if skirt else 1.6)) * dt * dt
+		var st := 1.0 - pow(1.0 - float(c.stiff), dt * 60.0)
+		var parent_g := _g[pi]
+		for i in n:
+			var a := P[i]
+			var cur := P[i + 1]
+			var np := cur + (cur - Q[i + 1]) * damp + grav
+			Q[i + 1] = cur
+			var rd := r * (rest[i + 1] - rest[i])
+			np = np.lerp(a + rd, st * (1.0 if i == 0 or not skirt else 0.55))
+			if skirt:
+				for cp: Array in caps: np = _push(np, cp[0], cp[1], cp[2])
+			else:
+				np = _push(np, tor[0], tor[1], tor[2])
+				var hv := np - headc
+				var hr := 0.125 * s
+				if c.kind == "hair" and i > 0 and hv.length() < hr: np = headc + hv.normalized() * hr
+			np.y = maxf(np.y, floor_y)
+			var dir := np - a
+			dir = dir.normalized() if dir.length_squared() > 1e-9 else rd.normalized()
+			np = a + dir * ln[i]
+			# a hard cap on speed keeps teleports and 720 spins from exploding the cloth
+			if np.distance_squared_to(Q[i + 1]) > 0.36: Q[i + 1] = np - (np - Q[i + 1]).limit_length(0.1)
+			P[i + 1] = np
+			r = Basis(Quaternion(rd.normalized(), dir)) * r
+			var b := ids[i]
+			_g[b] = Transform3D((gi.basis * r) * _g0[b].basis, gi * a)
+			sk.set_bone_pose(b, parent_g.affine_inverse() * _g[b])
+			parent_g = _g[b]
+	_fresh = false
+
+static func _push(p: Vector3, a: Vector3, b: Vector3, r: float) -> Vector3:
+	var ab := b - a
+	var t := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 1e-6), 0.0, 1.0)
+	var c := a + ab * t
+	var d := p - c
+	var l := d.length()
+	if l < r and l > 1e-5: return c + d * (r / l)
+	return p
+
+var _flash := Color(0, 0, 0, 0)
+var _meshes: Array = []
+func set_flash(c: Color) -> void:
+	if c == _flash: return
+	_flash = c
+	if _meshes.is_empty(): _meshes = model.find_children("*", "MeshInstance3D", true, false)
+	for m: MeshInstance3D in _meshes: m.set_instance_shader_parameter("flash_color", c)
