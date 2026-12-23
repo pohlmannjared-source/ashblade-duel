@@ -5,10 +5,12 @@ class_name Moves
 ## hits: [start, end, damage, qi_damage, kind, limb]   kind: light | heavy | launch | knock   | hook (pulls in)   limb: leave out for the blade or right fist, "lf" / "rf" for a kick or knee, "body" for a shoulder,
 ##       "l" for the left-hand blade, "b" for whichever of the two arrives first
 ## both = 1 in a key mirrors the right arm and blade onto the left
-## side: [start, end, metres] sideways travel (+ = own left).  aerial: upward speed when used in the air.  plunge: when an aerial move drops
+## side: [start, end, metres] sideways travel (+ = own left).  aerial: upward speed when used in the air (rise: from this moment, for moves that leave the ground).  plunge: when an aerial move drops
 ## go:   [start, end, metres] forward travel.  cancel: when the next chained move may start.  type: normal | azure | crimson
 ## azure = must be parried or dodged, crimson = can only be dodged. Doing it perfectly triggers a Veilstep.
 ## low: [start, end] ducks under high swings.  drink: when the gourd takes effect.  prop: [start, end] when the left hand holds it.  boom: when a blast goes off
+## mark: [time, metres ahead] plants a grave marker.  ring = when the bell calls them all up.  double = when a paper copy is left behind.
+## len: length of a chain or whip sword, or how far an umbrella is open (0..1)
 ## near: how close the move carries its user (default: the fighter's own).  follow: [start, end] when a throw can be continued with light or heavy
 ## surge = when the Power Surge bursts.  show / lock: poses for the select screen. style and rate (speed, power, reach) are shown there too.
 ## hold: where a heavy attack waits while the button stays down.  grab: [start, end, reach], ignores guard and parry; success plays "throw":
@@ -17,7 +19,7 @@ class_name Moves
 const CRANE := {
 	name = "WEI SHAN", full = "Wei Shan, the Ash Crane", nimble = true, voice = 1.0, tint = Color(0.55, 0.78, 1.0), trail = Color(0.75, 0.88, 1.0), title = "The Ash Crane", model = "crane", weapon = "jian", hp = 1040.0, qi = 100.0, run = 4.7, walk = 2.9, sprint = 6.8,
 	blade = [0.12, 0.92], gap = 0.09, radius = 0.36, armor = false, cost_azure = 25.0, cost_crimson = 40.0,
-	stance = {hy = -0.07, hyaw = -28, cyaw = -34, cpit = 4, raz = -52, rr = 0.40, rh = 1.02, baz = 6, bel = 10, laz = 22, lr = 0.34, lh = 1.27, lfx = 0.12, lfz = 0.24, lfy = 6, rfx = -0.15, rfz = -0.24, rfy = -48, look = 0.9},
+	stance = {hy = -0.17, hz = -0.09, hyaw = -40, hpit = 3, cyaw = -48, cpit = 6, crol = 4, raz = -58, rr = 0.42, rh = 1.12, baz = 10, bel = 14, laz = 16, lr = 0.46, lh = 1.36, lfx = 0.10, lfz = 0.36, lfy = 4, rfx = -0.17, rfz = -0.32, rfy = -64, look = 0.95},
 	guard = {hy = -0.13, hyaw = -18, cyaw = -20, cpit = 6, raz = -8, rr = 0.46, rh = 1.22, baz = 62, bel = 42, laz = 30, lr = 0.40, lh = 1.36, lfx = 0.13, lfz = 0.28, rfx = -0.15, rfz = -0.26, rfy = -45},
 	sprint_pose = {hy = -0.10, hpit = 16, cpit = 34, cyaw = -10, hyaw = 0, raz = -128, rr = 0.42, rh = 0.92, baz = -168, bel = -8, laz = 120, lr = 0.40, lh = 0.95},
 	style = "Long sword.  Reach and kicks", rate = [0.7, 0.6, 0.9],
@@ -185,9 +187,9 @@ const CRANE := {
 	}}
 
 const RAKSHASA := {
-	name = "TIE LUO", full = "Tie Luo, the Iron Rakshasa", nimble = false, voice = 0.78, tint = Color(1.0, 0.42, 0.18), trail = Color(1.0, 0.62, 0.32), title = "The Iron Rakshasa", model = "rakshasa", weapon = "dao", hp = 1090.0, qi = 115.0, run = 3.9, walk = 2.3, sprint = 5.7,
+	name = "TIE LUO", full = "Tie Luo, the Iron Rakshasa", evade = "shoulder", nimble = false, voice = 0.78, tint = Color(1.0, 0.42, 0.18), trail = Color(1.0, 0.62, 0.32), title = "The Iron Rakshasa", model = "rakshasa", weapon = "dao", hp = 1090.0, qi = 115.0, run = 3.9, walk = 2.3, sprint = 5.7,
 	blade = [0.25, 1.24], gap = 0.24, radius = 0.44, armor = true, cost_azure = 25.0, cost_crimson = 40.0,
-	stance = {hy = -0.08, hyaw = -22, cyaw = -26, cpit = 8, raz = -30, rr = 0.40, rh = 1.12, baz = -8, bel = 118, l2h = 1, laz = 20, lr = 0.4, lh = 1.0, lfx = 0.19, lfz = 0.24, lfy = 12, rfx = -0.21, rfz = -0.24, rfy = -48, look = 0.9},
+	stance = {hy = -0.20, hyaw = -34, hpit = 6, cyaw = -40, cpit = 14, crol = -4, raz = -40, rr = 0.42, rh = 1.18, baz = -16, bel = 122, l2h = 1, laz = 20, lr = 0.4, lh = 1.0, lfx = 0.24, lfz = 0.33, lfy = 16, rfx = -0.27, rfz = -0.30, rfy = -58, look = 0.95},
 	guard = {hy = -0.17, hyaw = -16, cyaw = -22, cpit = 10, raz = -22, rr = 0.46, rh = 1.12, baz = 80, bel = 38, l2h = 1, lfx = 0.2, lfz = 0.30, rfx = -0.22, rfz = -0.28, rfy = -45},
 	sprint_pose = {hy = -0.14, hpit = 14, cpit = 28, cyaw = -30, hyaw = -10, raz = -92, rr = 0.42, rh = 0.88, baz = -160, bel = -12, l2h = 0, laz = 60, lr = 0.42, lh = 1.15},
 	style = "Great blade.  Slow and heavy", rate = [0.4, 1.0, 0.8],
@@ -331,9 +333,9 @@ const RAKSHASA := {
 ## Two short blades: less reach and lighter blows than the others, but the fastest hands and the longest strings.
 ## Spins carry the blades around with the arms held wide, so left and right strike in turn.
 const SWALLOW := {
-	name = "YAN SHUANG", full = "Yan Shuang, the Frost Swallow", title = "The Frost Swallow", model = "swallow", weapon = "yan", dual = true, nimble = true, voice = 1.12, tint = Color(0.35, 1.0, 0.92), trail = Color(0.38, 0.80, 0.77),
+	name = "YAN SHUANG", full = "Yan Shuang, the Frost Swallow", title = "The Frost Swallow", model = "swallow", weapon = "yan", dual = true, evade = "wheel", nimble = true, voice = 1.12, tint = Color(0.35, 1.0, 0.92), trail = Color(0.38, 0.80, 0.77),
 	hp = 980.0, qi = 100.0, run = 5.0, walk = 3.1, sprint = 7.2, blade = [0.09, 0.75], gap = 0.09, radius = 0.34, armor = false, cost_azure = 25.0, cost_crimson = 40.0,
-	stance = {hy = -0.13, hyaw = 26, cyaw = 30, cpit = 9, raz = -6, rr = 0.45, rh = 1.10, baz = 8, bel = 12, laz = 84, lr = 0.40, lh = 1.50, lbaz = 24, lbel = 34, lfx = 0.14, lfz = -0.24, lfy = 46, rfx = -0.12, rfz = 0.27, rfy = -6, look = 0.9},
+	stance = {hy = -0.24, hz = -0.08, hyaw = 36, hpit = 5, cyaw = 42, cpit = 15, crol = -5, raz = -4, rr = 0.50, rh = 1.12, baz = 10, bel = 10, laz = 88, lr = 0.46, lh = 1.56, lbaz = 30, lbel = 30, lfx = 0.18, lfz = -0.34, lfy = 60, rfx = -0.10, rfz = 0.38, rfy = -4, look = 0.95},
 	guard = {hy = -0.17, hyaw = 6, cyaw = 4, cpit = 8, raz = 8, rr = 0.44, rh = 1.18, baz = 48, bel = 46, laz = -8, lr = 0.38, lh = 1.24, lbaz = -48, lbel = 46, lfx = 0.14, lfz = -0.24, rfx = -0.13, rfz = 0.28},
 	sprint_pose = {hy = -0.14, hpit = 18, cpit = 38, cyaw = 0, hyaw = 0, raz = -132, rr = 0.46, rh = 0.98, baz = -165, bel = 6, laz = 132, lr = 0.46, lh = 0.98, lbaz = 165, lbel = 6},
 	style = "Twin sabers.  Fast, short reach", rate = [1.0, 0.5, 0.45],
@@ -504,7 +506,7 @@ const SWALLOW := {
 			[2.25, {}]]},
 	}}
 
-const ROSTER := [CRANE, RAKSHASA, SWALLOW, Masters.EMBER, Masters.IMMORTAL, Masters.PUPPETEER]
+const ROSTER := [CRANE, RAKSHASA, SWALLOW, Masters.EMBER, Masters.IMMORTAL, Masters.PUPPETEER, Wanderers.WARDEN, Wanderers.VIPER, Wanderers.CROW]
 
 ## Reactions shared by all fighters (played over each one's own stance; a second blade mirrors the first)
 const REACT := {
@@ -529,6 +531,7 @@ const REACT := {
 	blockstun_b = {dur = 0.30, keys = [[0.0, {raz = -34, rr = 0.46, rh = 1.05, baz = 30, bel = 60}], [0.05, {hz = -0.16, cpit = 8, hy = -0.36, raz = -56, rh = 1.0, rr = 0.4, cyaw = -46, hyaw = -30, crol = 12, rfz = -0.44}], [0.30, {hz = 0, cpit = 8, crol = 0, raz = -20, rh = 1.2, rr = 0.46, hy = -0.16, cyaw = -26}]]},
 	blockstun_c = {dur = 0.30, keys = [[0.0, {raz = 14, rr = 0.42, rh = 1.55, baz = 80, bel = 14}], [0.05, {hz = -0.12, cpit = -16, hy = -0.32, rh = 1.62, rr = 0.34, cyaw = 14, lfz = 0.36, rfz = -0.44}], [0.30, {hz = 0, cpit = 6, rh = 1.3, rr = 0.46, hy = -0.16, cyaw = -14}]]},
 	clash = {dur = 0.30, keys = [[0.0, {}], [0.06, {raz = -70, rr = 0.52, rh = 1.6, baz = -80, bel = 50, cyaw = -50, hyaw = -26, cpit = -16, hz = -0.14, hy = -0.12, rfz = -0.44, laz = 90, lr = 0.55}], [0.30, {raz = -90, baz = -140, bel = 20, cpit = 6, hz = 0, hy = -0.2}]]},
+	land = {dur = 0.26, keys = [[0.0, {hy = -0.30, cpit = 22, hpit = 8, lfl = 0, rfl = 0, lfz = 0.24, rfz = -0.26}], [0.08, {hy = -0.42, cpit = 30, laz = 70, lr = 0.5, lh = 0.9}], [0.26, {rest = 1}]]},
 	win = {dur = 3.0, keys = [[0.0, {}], [0.4, {raz = -60, rr = 0.5, rh = 1.2, baz = -60, bel = -30, cyaw = -20, hy = -0.02, cpit = -2, hyaw = -12, laz = 40, lr = 0.24, lh = 1.0, lfz = 0.1, rfz = -0.12, look = 0.3}], [3.0, {}]]},
 	intro = {dur = 1.6, keys = [[0.0, {raz = -40, rr = 0.42, rh = 0.88, baz = -20, bel = -40, hy = -0.02, cyaw = -10, hyaw = -8, cpit = 6, lfz = 0.08, rfz = -0.08}], [0.7, {}], [1.0, {raz = -90, rr = 0.55, rh = 1.35, baz = -100, bel = 20, cyaw = -50}], [1.25, {raz = -20, rr = 0.55, rh = 1.3, baz = 30, bel = 30, cyaw = -10}], [1.6, {}]]},
 }
@@ -548,6 +551,16 @@ static func compile_react(d: Dictionary, n: String) -> Dictionary:
 		m = {keys = []}
 		for k in REACT[n]["keys"]: var e: Dictionary = k[1].duplicate(); e.erase("baz"); e.erase("bel"); m["keys"].append([k[0], e])
 	return compile(m, st, d.get("dual", false))
+## The same, with the movement of real bodies worked in
+static func live(d: Dictionary, n: String, stance: PackedFloat32Array) -> Dictionary:
+	var key := "%s/%s/%s" % [d.name, d.weapon, n]
+	if REACT.has(n):
+		if Motion._done.has(key): return Motion._done[key]
+		var c := Motion.bake(compile_react(d, n), REACT[n], stance, key, n.begins_with("hit") or n in ["broken", "grabbed", "hooked"])
+		if n == "knock" and not d.nimble: Motion.heavy_rise(c, 0.74, 1.60)
+		return c
+	var m: Dictionary = d.moves[n] if d.moves.has(n) else d[n]
+	return Motion.bake(compile(m, stance), m, stance, key)
 
 ## Turns key poses into smooth curves (monotone cubic, so nothing overshoots its keys)
 static func compile(m: Dictionary, stance: PackedFloat32Array, mirror := false) -> Dictionary:
@@ -573,6 +586,7 @@ static func compile(m: Dictionary, stance: PackedFloat32Array, mirror := false) 
 	return {t = t, v = v, g = g}
 
 static func sample(c: Dictionary, t: float, out: PackedFloat32Array) -> PackedFloat32Array:
+	if c.has("f"): return Motion.sample(c, t, out)
 	var ts: PackedFloat32Array = c.t
 	var n := ts.size()
 	if t >= ts[n - 1]: return c.v[n - 1].duplicate()

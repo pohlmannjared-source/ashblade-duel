@@ -28,7 +28,7 @@ class Human extends Brain:
 			_was[b] = on
 		var cb: Basis = game.cam.global_transform.basis
 		var fw := -cb.z; fw.y = 0; fw = fw.normalized(); var rt := cb.x; rt.y = 0; rt = rt.normalized()
-		return {mv = (rt * v.x - fw * v.y).limit_length(1.0), guard = guard, sprint = sprint, heavy = Binds.held("heavy", pad, kb)}
+		return {mv = (rt * v.x - fw * v.y).limit_length(1.0), guard = guard, sprint = sprint, heavy = Binds.held("heavy", pad, kb), jump = Binds.held("jump", pad, kb)}
 
 class Cpu extends Brain:
 	## skill 0..1
@@ -50,6 +50,7 @@ class Cpu extends Brain:
 	var _combo := 0
 	var _hv := false               ## this combo is a string of heavies
 	var _last := ""
+	var _float := 0.0              ## how much longer to stay in the air
 	## 0..0.5: how much the opponent just sits there and defends. The CPU answers that with more grabs and held-back heavies.
 	func _turtling(foe: Fighter) -> float:
 		var d: float = foe.stats.parries + foe.stats.blocks; return clampf((d / (d + foe.stats.hits + 4.0) - 0.25) * 1.6, 0.0, 0.5)
@@ -86,6 +87,7 @@ class Cpu extends Brain:
 				if f.essence >= Fighter.SURGE_COST and not ty in ["crimson", "surge"] and th > 0.12 and dist < 3.8 and randf() < 0.05 + 0.13 * skill + (0.15 * skill if ty == "azure" else 0.0): f.press("surge"); _answer = "done" # breaks through the attack
 				elif foe.mv.has("grab"):
 					_answer = "strike" if r < 0.05 + 0.25 * skill else ("dodge" if r < 0.15 + 0.50 * skill else "none")
+				elif f.d.moves.edge.has("double") and f.edge_cd <= 0.0 and f.can_act() and th > 0.10 and r < 0.22 + 0.25 * skill: f.press("edge"); _answer = "done" # let them hit paper
 				elif ty in ["crimson", "surge"]: _answer = "dodge_p" if r < 0.15 + 0.6 * skill else ("dodge" if r < 0.75 else "none")
 				elif ty == "azure": _answer = "parry" if r < 0.10 + 0.55 * skill else ("dodge_p" if r < 0.35 + 0.5 * skill else "guard")
 				elif r < 0.06 + 0.30 * skill: _answer = "parry"
@@ -101,14 +103,19 @@ class Cpu extends Brain:
 					if due < 0.16: f.press("dodge"); _answer = "done"; out.mv = side * _strafe
 				"strike": f.press("light"); _answer = "done"
 				"dodge": f.press("dodge"); _answer = "done"; out.mv = (side * (_strafe if _strafe != 0 else 1.0) - to * 0.3).normalized()
+		if f.game.field.danger(f) < 0.14 and f.can_act() and randf() < dt * (4.0 + 30.0 * skill): f.press("dodge"); out.mv = side * (_strafe if _strafe != 0.0 else 1.0); return out # the ground is about to open
 		if _guard_t > 0.0: out.guard = true; return out
 		# trade blows: answer straight out of a block, parry or clash
 		if f.st == Fighter.S.REACT and (f.react.begins_with("parry") or f.react.begins_with("blockstun") or f.react == "clash"):
 			if f._buf == "" and f.t > 0.08 and dist < rng + 0.1 and not foe.attack_type() in ["crimson", "surge"] and randf() < dt * (3.0 + 9.0 * skill): _combo = randi_range(1, 3); f.press("light" if randf() < 0.75 else "heavy")
 			return out
 		if f.st == Fighter.S.JUMP:
-			if f.vy < 1.5 and f._buf == "" and dist < 3.4: f.press("light" if randf() < 0.5 else "heavy")
-			out.mv = to; return out
+			if f.vy < 1.5 and f._buf == "" and dist < 3.4 and not (f.d.has("glide") and _float > 0.0 and dist > 1.6): f.press("light" if randf() < 0.5 else "heavy")
+			out.mv = to
+			if f.d.has("glide"): # stays up while it is safe, comes down where it hurts
+				out.jump = _float > 0.0 and dist > 1.6; _float -= dt
+				if f._air_turn and f.t > 0.2 and f.vy < 0.5 and randf() < dt * 2.5: f.press("jump"); out.mv = (side * (_strafe if _strafe != 0.0 else 1.0) + to * 0.4).normalized()
+			return out
 		# --- offence
 		if f.st == Fighter.S.ATTACK:
 			if f.t > f.mv.cancel - 0.12 and _combo > 0 and dist < rng + 0.3 and f._buf == "":
@@ -133,6 +140,7 @@ class Cpu extends Brain:
 			if f.swap_cd <= 0.0 and randf() < 0.05: f.press("swap")
 			if foe.st == Fighter.S.REACT and foe.react == "knock": _plan = "wait"
 			elif dist < 5.0 and randf() < (0.30 + 0.35 * skill if foe.st == Fighter.S.GUARD else 0.07 + (0.4 + skill) * _turtling(foe)): _plan = "grab"
+			elif f.edge_cd <= 0.0 and f.game.field.covers(f, foe.position) > 0 and randf() < 0.45 + 0.45 * skill: _plan = "edge"
 			elif dist > er[0] and dist < er[1] and f.edge_cd <= 0.0 and r < 0.35 and not (f.power >= 1.0 and f.d.get("power", "") == "drink"): _plan = "edge"
 			elif f.qi > 62.0 and r < 0.22 + 0.10 * skill: _plan = "azure" if randf() < 0.55 else "crimson"
 			elif r < 0.62 + 0.18 * skill: _plan = "rush"
@@ -155,7 +163,7 @@ class Cpu extends Brain:
 				if dist < 6.0: f.press(_plan); _plan = "circle"; _plan_t = 0.8
 				else: out.mv = to; _plan_t = maxf(_plan_t, 0.1)
 			"edge": f.press("edge"); _plan = "circle"; _plan_t = 0.7
-			"leap": f.press("jump"); out.mv = to; _plan = "rush"; _plan_t = 0.9
+			"leap": f.press("jump"); out.mv = to; _plan = "rush"; _plan_t = 0.9; _float = randf_range(0.1, 0.9)
 			"circle": out.mv = side * _strafe * 0.8 + to * clampf(dist - rng - 0.5, -1, 1) * 0.6
 			"retreat": out.mv = (-to + side * _strafe * 0.5).normalized() if dist < 6.0 else side * _strafe
 			"wait":

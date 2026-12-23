@@ -202,10 +202,12 @@ def export(model,path,ao=True,ao_dist=.25,skinned=True):
     for p in model.parts:
         Vs.append(p['v']);mask.append(p['mask']);k=model.mats.index(p['mat'])
         n=np.zeros_like(p['v'])
+        fi=0
         for f in p['F']:
             a,b,c=p['v'][f[0]],p['v'][f[1]],p['v'][f[2]];fn=np.cross(b-a,c-a)
             Fs.append(tuple(i+o for i in f));mi.append(k);sharpn.append(p['sharp'])
-            if p['uv'] is not None: uvl+= [tuple(p['uv'][i]) for i in f]
+            if p.get('fuv') is not None: uvl+=p['fuv'][fi:fi+len(f)];fi+=len(f)
+            elif p['uv'] is not None: uvl+= [tuple(p['uv'][i]) for i in f]
             else:
                 ax=int(np.argmax(np.abs(fn)))
                 for i in f:

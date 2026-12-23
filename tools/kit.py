@@ -98,4 +98,4 @@ def finish(m,SC,name):
     for c in m.chains: c['tip']=[q*SC for q in c['tip']]
     for i,p in enumerate(m.parts):
         if not np.isfinite(p['v']).all(): print('Error NaN part',i,p['mat'])
-    print('tris',m.tris());export(m,os.path.join(os.path.dirname(os.path.abspath(__file__)),'../assets/models/%s.glb'%name))
+    print('tris',m.tris());export(m,os.path.join(os.path.dirname(os.path.abspath(__file__)),'../assets/models/%s.glb'%name),ao=not os.environ.get('DRAFT'))

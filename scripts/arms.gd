@@ -6,6 +6,7 @@ class_name Arms
 ## burst = [radius, damage, qi_damage, kind] of a surge.  back: a backstab, nobody breaks out of it.  draw = the attack that comes with changing to this weapon in a combo.
 
 const MORE := {
+	warden = Wanderers.WARDEN_MORE, viper = Wanderers.VIPER_MORE, crow = Wanderers.CROW_MORE,
 	crane = {weapon_name = "Crane Sword", draw = "l2", string = ["h1", "k2", "k3", "h3"], moves = {
 		# lets the thrust carry it past, whirls low and cuts back up through the same line
 		k2 = {dur = 1.06, cancel = 0.62, hold = 0.09, hits = [[0.18, 0.30, 34, 7, "light"], [0.38, 0.52, 74, 15, "heavy"]], go = [0.04, 0.46, 1.9], side = [0.05, 0.40, -0.4], sfx = "swing_heavy", keys = [
@@ -221,10 +222,11 @@ const MORE := {
 			[1.34, {rest = 1}]]}}}}
 
 const SECOND := {
+	warden = Wanderers.WARDEN_SECOND, viper = Wanderers.VIPER_SECOND, crow = Wanderers.CROW_SECOND,
 	# reach the sword does not have
 	crane = {weapon_name = "Heron Spear", weapon = "qiang", dual = false, gap = -0.36, blade = [0.40, 1.52], near = 1.42, range = 3.4, armor = false, draw = "l3", note = "Long reach, fewer cuts",
 		borrow = {a1 = ["immortal", "a1", 1.05, 0.90], a2 = ["immortal", "a2", 1.05, 0.88], dash = ["immortal", "l5", 1.0, 0.85]},
-		stance = {hy = -0.10, hyaw = -36, cyaw = -44, cpit = 4, raz = -90, rr = 0.36, rh = 1.00, baz = 8, bel = 9, l2h = 1, laz = 30, lr = 0.44, lh = 1.15, lfx = 0.12, lfz = 0.28, lfy = 6, rfx = -0.15, rfz = -0.28, rfy = -54, look = 0.9},
+		stance = {hy = -0.17, hyaw = -43, cyaw = -52, cpit = 7, raz = -90, rr = 0.36, rh = 1.00, baz = 8, bel = 9, l2h = 1, laz = 30, lr = 0.44, lh = 1.15, lfx = 0.13, lfz = 0.36, lfy = 6, rfx = -0.15, rfz = -0.36, rfy = -62, look = 0.9},
 		guard = {hy = -0.16, hyaw = -20, cyaw = -20, cpit = 4, raz = -46, rr = 0.42, rh = 1.05, baz = 78, bel = 30, l2h = 1, lfx = 0.14, lfz = 0.28, rfx = -0.16, rfz = -0.26, rfy = -50},
 		sprint_pose = {hy = -0.11, hpit = 14, cpit = 32, cyaw = -20, hyaw = -6, l2h = 0, raz = -104, rr = 0.42, rh = 0.98, baz = -174, bel = 12, laz = 80, lr = 0.46, lh = 1.10},
 		light = ["l1", "l2", "l3", "l4"], sprint_light = "dash", heavy = {neutral = "h1", early = "h2", late = "h3", sprint = "h1"}, string = ["h1", "h2", "h3"],
@@ -299,7 +301,7 @@ const SECOND := {
 	# speed the great blade does not have
 	rakshasa = {weapon_name = "Tiger Axes", weapon = "axe", dual = true, gap = 0.09, blade = [0.30, 0.72], near = 1.06, range = 2.8, armor = true, draw = "l2", note = "Quick, relentless, short",
 		borrow = {a1 = ["swallow", "a1", 0.86, 1.45], a2 = ["swallow", "a2", 0.90, 1.25], dash = ["swallow", "l6", 0.86, 1.25]},
-		stance = {hy = -0.13, hyaw = -14, cyaw = -16, cpit = 12, raz = -40, rr = 0.42, rh = 1.10, baz = -6, bel = 40, laz = 34, lr = 0.46, lh = 1.28, lbaz = -10, lbel = 46, lfx = 0.20, lfz = 0.26, lfy = 12, rfx = -0.21, rfz = -0.26, rfy = -46, look = 0.9},
+		stance = {hy = -0.20, hyaw = -17, cyaw = -19, cpit = 15, raz = -40, rr = 0.42, rh = 1.10, baz = -6, bel = 40, laz = 34, lr = 0.46, lh = 1.28, lbaz = -10, lbel = 46, lfx = 0.21, lfz = 0.33, lfy = 12, rfx = -0.21, rfz = -0.33, rfy = -53, look = 0.9},
 		guard = {hy = -0.19, hyaw = -4, cyaw = -4, cpit = 12, raz = 10, rr = 0.42, rh = 1.18, baz = 44, bel = 50, laz = -10, lr = 0.38, lh = 1.26, lbaz = -44, lbel = 50, lfx = 0.20, lfz = 0.28, rfx = -0.22, rfz = -0.28, rfy = -45},
 		sprint_pose = {hy = -0.16, hpit = 16, cpit = 34, cyaw = 0, hyaw = 0, raz = -112, rr = 0.46, rh = 0.90, baz = -150, bel = 0, laz = 112, lr = 0.46, lh = 0.90, lbaz = 150, lbel = 0},
 		light = ["l1", "l2", "l3", "l4"], sprint_light = "dash", heavy = {neutral = "h1", early = "h2", late = "h3", sprint = "h1"}, string = ["h1", "h2", "h3"],
@@ -370,7 +372,7 @@ const SECOND := {
 	# reach the sabers do not have
 	swallow = {weapon_name = "Frost Fang", weapon = "changdao", dual = false, gap = 0.21, blade = [0.16, 1.33], near = 1.40, range = 3.3, armor = false, draw = "l3", note = "Long, clean, unhurried",
 		borrow = {a1 = ["rakshasa", "a1", 1.16, 0.92], a2 = ["rakshasa", "a2", 1.10, 0.84], dash = ["rakshasa", "h2", 1.20, 0.72]},
-		stance = {hy = -0.12, hyaw = -34, cyaw = -40, cpit = 5, raz = -64, rr = 0.36, rh = 1.10, baz = -18, bel = 58, l2h = 1, laz = 20, lr = 0.4, lh = 1.0, lfx = 0.12, lfz = 0.27, lfy = 6, rfx = -0.14, rfz = -0.27, rfy = -52, look = 0.9},
+		stance = {hy = -0.19, hyaw = -41, cyaw = -47, cpit = 8, raz = -64, rr = 0.36, rh = 1.10, baz = -18, bel = 58, l2h = 1, laz = 20, lr = 0.4, lh = 1.0, lfx = 0.13, lfz = 0.34, lfy = 6, rfx = -0.14, rfz = -0.34, rfy = -60, look = 0.9},
 		guard = {hy = -0.16, hyaw = -16, cyaw = -20, cpit = 6, raz = -18, rr = 0.44, rh = 1.18, baz = 74, bel = 34, l2h = 1, lfx = 0.14, lfz = 0.28, rfx = -0.15, rfz = -0.27, rfy = -45},
 		sprint_pose = {hy = -0.13, hpit = 16, cpit = 34, cyaw = -26, hyaw = -8, raz = -100, rr = 0.42, rh = 0.92, baz = -166, bel = 0, l2h = 0, laz = 80, lr = 0.42, lh = 1.10},
 		light = ["l1", "l2", "l3", "l4"], sprint_light = "dash", heavy = {neutral = "h1", early = "h2", late = "h3", sprint = "h1"}, string = ["h1", "h2", "h3"],
@@ -445,7 +447,7 @@ const SECOND := {
 	# weight and reach the fists do not have
 	ember = {weapon_name = "Furnace Hammer", weapon = "hammer", fists = false, dual = false, gap = 0.30, blade = [0.70, 1.02], reach = 1.0, near = 1.18, range = 3.0, armor = true, draw = "l2", note = "Slow, crushing, armored",
 		borrow = {a1 = ["rakshasa", "a1", 0.96, 0.90], a2 = ["rakshasa", "a2", 1.0, 0.86], dash = ["rakshasa", "h2", 1.04, 0.82]},
-		stance = {hy = -0.13, hyaw = -26, cyaw = -30, cpit = 9, raz = -36, rr = 0.38, rh = 1.10, baz = -14, bel = 108, l2h = 1, laz = 20, lr = 0.4, lh = 1.0, lfx = 0.18, lfz = 0.27, lfy = 8, rfx = -0.20, rfz = -0.27, rfy = -48, look = 0.9},
+		stance = {hy = -0.20, hyaw = -31, cyaw = -35, cpit = 12, raz = -36, rr = 0.38, rh = 1.10, baz = -14, bel = 108, l2h = 1, laz = 20, lr = 0.4, lh = 1.0, lfx = 0.19, lfz = 0.34, lfy = 8, rfx = -0.20, rfz = -0.34, rfy = -55, look = 0.9},
 		guard = {hy = -0.18, hyaw = -16, cyaw = -20, cpit = 10, raz = -22, rr = 0.44, rh = 1.12, baz = 76, bel = 34, l2h = 1, lfx = 0.19, lfz = 0.29, rfx = -0.21, rfz = -0.27, rfy = -45},
 		sprint_pose = {hy = -0.15, hpit = 14, cpit = 30, cyaw = -28, hyaw = -10, raz = -94, rr = 0.42, rh = 0.90, baz = -160, bel = -10, l2h = 0, laz = 64, lr = 0.40, lh = 1.10},
 		light = ["l1", "l2", "l3"], sprint_light = "dash", heavy = {neutral = "h1", early = "h2", late = "h3", sprint = "h1"}, string = ["h1", "h2", "h3"],
@@ -511,7 +513,7 @@ const SECOND := {
 	# quickness up close, where the spear is only a stick
 	immortal = {weapon_name = "Willow Sword", weapon = "willow", dual = false, gap = 0.09, blade = [0.11, 0.95], near = 1.10, range = 2.8, armor = false, draw = "l2", note = "Close, quick, hard to hit",
 		borrow = {a1 = ["crane", "a1", 1.0, 1.05], a2 = ["crane", "a2", 1.0, 1.05], dash = ["crane", "l5", 1.0, 0.95]},
-		stance = {hy = -0.14, hyaw = -22, cyaw = -28, cpit = -4, raz = -66, rr = 0.46, rh = 1.18, baz = 20, bel = 24, laz = 40, lr = 0.44, lh = 1.42, lfx = 0.14, lfz = 0.24, lfy = 14, rfx = -0.16, rfz = -0.22, rfy = -58, look = 0.9},
+		stance = {hy = -0.21, hyaw = -26, cyaw = -33, cpit = -1, raz = -66, rr = 0.46, rh = 1.18, baz = 20, bel = 24, laz = 40, lr = 0.44, lh = 1.42, lfx = 0.15, lfz = 0.30, lfy = 14, rfx = -0.16, rfz = -0.28, rfy = -67, look = 0.9},
 		guard = {hy = -0.18, hyaw = -14, cyaw = -18, cpit = -2, raz = -10, rr = 0.46, rh = 1.20, baz = 66, bel = 44, laz = 60, lr = 0.42, lh = 1.3, lfx = 0.14, lfz = 0.27, rfx = -0.16, rfz = -0.25, rfy = -50},
 		sprint_pose = {hy = -0.12, hpit = 12, cpit = 28, cyaw = -10, hyaw = 0, raz = -126, rr = 0.44, rh = 1.0, baz = -160, bel = 10, laz = 100, lr = 0.50, lh = 1.10},
 		light = ["l1", "l2", "l3", "l4"], sprint_light = "dash", heavy = {neutral = "h1", early = "h2", late = "h3", sprint = "h1"}, string = ["h1", "h2", "h3"],
@@ -564,13 +566,13 @@ const SECOND := {
 				[0.70, {spin = 360, air = 0, hy = -0.20, rfl = 0, rh = 1.4, bel = 40, cpit = 0, cyaw = 0}],
 				[1.06, {rest = 1}]]},
 			# the dance goes wrong in every direction at once
-			h3 = {dur = 1.40, cancel = 0.98, hold = 0.48, hits = [[0.08, 0.17, 26, 5, "light"], [0.22, 0.31, 26, 5, "light"], [0.36, 0.45, 28, 5, "light"], [0.64, 0.80, 96, 18, "knock"]], go = [0.02, 0.74, 3.6], side = [0.05, 0.60, -0.5], sfx = "swing2", keys = [
+			h3 = {dur = 1.40, cancel = 0.98, hold = 0.48, hits = [[0.08, 0.17, 18, 4, "light"], [0.22, 0.31, 18, 4, "light"], [0.36, 0.45, 18, 4, "light"], [0.64, 0.80, 76, 15, "knock"]], go = [0.02, 0.74, 3.6], side = [0.05, 0.60, -0.5], sfx = "swing2", keys = [
 				[0.0, {raz = -80, rr = 0.48, rh = 1.4, baz = -110, bel = 20, cyaw = -40, hyaw = -20, crol = 12, hy = -0.16}],
 				[0.12, {raz = 0, rr = 0.62, rh = 1.2, baz = 10, bel = 0, cyaw = 14, hyaw = 6, crol = -14, hx = -0.08, lfz = 0.5}],
-				[0.26, {spin = -200, raz = -4, baz = 0, rh = 0.96, hy = -0.36, crol = 12, hx = 0.08, cyaw = 0, hyaw = 0, rfl = 0.1}],
-				[0.40, {spin = -420, raz = 0, rh = 1.36, bel = 14, hy = -0.10, crol = -12, hx = -0.06, rfl = 0, lfl = 0.1}],
-				[0.54, {spin = -540, raz = -90, rr = 0.48, rh = 1.6, baz = -130, bel = 40, crol = 0, hx = 0, hy = -0.36, cpit = -14, lfl = 0}],
-				[0.71, {spin = -720, raz = -4, rr = 0.66, rh = 1.08, baz = 2, bel = -6, hy = -0.42, cpit = 28, hz = 0.22, rfz = 0.64, lfz = -0.44, laz = 120, lr = 0.5}],
+				[0.26, {spin = -345, raz = -4, baz = 0, rh = 0.96, hy = -0.36, crol = 12, hx = 0.08, cyaw = 0, hyaw = 0, rfl = 0.1}],
+				[0.40, {spin = -705, raz = 0, rh = 1.30, bel = 6, hy = -0.10, crol = -12, hx = -0.06, rfl = 0, lfl = 0.1}],
+				[0.54, {spin = -870, raz = -90, rr = 0.48, rh = 1.6, baz = -130, bel = 40, crol = 0, hx = 0, hy = -0.36, cpit = -14, lfl = 0}],
+				[0.71, {spin = -1080, raz = -4, rr = 0.66, rh = 1.08, baz = 2, bel = -6, hy = -0.42, cpit = 28, hz = 0.22, rfz = 0.64, lfz = -0.44, laz = 120, lr = 0.5}],
 				[0.88, {raz = 30, baz = 60, crol = -14}],
 				[1.40, {rest = 1}]]},
 			# closes both eyes
@@ -585,7 +587,7 @@ const SECOND := {
 	# teeth for anyone who gets inside the chain
 	puppeteer = {weapon_name = "Widow Crescents", weapon = "crescent", chain = false, dual = true, gap = 0.09, blade = [0.06, 0.54], reach = 0.9, near = 0.86, range = 2.3, edge_range = [2.6, 5.2], armor = false, draw = "l2", note = "Claws for the clinch",
 		borrow = {a1 = ["swallow", "a1", 1.0, 1.25], a2 = ["swallow", "a2", 1.0, 1.15], dash = ["swallow", "l6", 1.0, 1.05]},
-		stance = {hy = -0.10, hyaw = -8, cyaw = -10, cpit = 10, raz = -50, rr = 0.48, rh = 1.34, baz = 20, bel = -20, laz = 40, lr = 0.50, lh = 1.10, lbaz = -10, lbel = 10, lfx = 0.10, lfz = 0.20, lfy = 8, rfx = -0.12, rfz = -0.20, rfy = -36, look = 0.9},
+		stance = {hy = -0.17, hyaw = -10, cyaw = -12, cpit = 13, raz = -50, rr = 0.48, rh = 1.34, baz = 20, bel = -20, laz = 40, lr = 0.50, lh = 1.10, lbaz = -10, lbel = 10, lfx = 0.11, lfz = 0.25, lfy = 8, rfx = -0.12, rfz = -0.25, rfy = -41, look = 0.9},
 		guard = {hy = -0.15, hyaw = 0, cyaw = 0, cpit = 6, raz = 14, rr = 0.40, rh = 1.24, baz = 50, bel = 50, laz = -14, lr = 0.36, lh = 1.30, lbaz = -50, lbel = 50, lfx = 0.12, lfz = 0.24, rfx = -0.14, rfz = -0.24},
 		sprint_pose = {hy = -0.12, hpit = 16, cpit = 40, cyaw = 0, hyaw = 0, raz = -134, rr = 0.52, rh = 1.10, baz = -168, bel = 14, laz = 134, lr = 0.52, lh = 1.10, lbaz = 168, lbel = 14},
 		light = ["l1", "l2", "l3", "l4"], sprint_light = "dash", heavy = {neutral = "h1", early = "h2", late = "h3", sprint = "h1"}, string = ["h1", "h2", "h3"],
@@ -664,11 +666,12 @@ static func sets(d: Dictionary) -> Array:
 	if _made.has(d.model): return _made[d.model]
 	var a: Dictionary = d.duplicate(); var more: Dictionary = MORE[d.model]; a.moves = d.moves.merged(more.moves, true); a.heavy = d.heavy.merged({string = more.string}); a.weapon_name = more.weapon_name; a.draw = more.draw; a.own = {}
 	var two: Dictionary = SECOND[d.model]; var b: Dictionary = a.duplicate()
-	for k: String in ["chain", "fists", "dual", "reach", "prop"]: b.erase(k)
+	for k: String in ["chain", "fists", "dual", "reach", "prop", "whip", "off", "umbrella", "shield", "girth"]: b.erase(k)
 	b.merge(two, true); b.heavy = two.heavy.merged({string = two.string}); b.moves = a.moves.duplicate(); b.own = {}
 	for n: String in two.moves: b.moves[n] = two.moves[n]; b.own[n] = true
 	for n: String in two.borrow:
 		var w: Array = two.borrow[n]; b.moves[n] = _paced(Moves.ROSTER[Moves.ROSTER.find_custom(func(x): return x.model == w[0])].moves[w[1]], w[2], w[3]); b.own[n] = true
+	for n: String in two.get("always", []): a.moves[n] = two.moves[n] # done with the second weapon whichever is in hand
 	_made[d.model] = [a, b]
 	return _made[d.model]
 

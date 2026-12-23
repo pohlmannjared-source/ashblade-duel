@@ -4,7 +4,7 @@ class_name Net extends Node
 ## what happened, on their own screen, so a parry that looks right is right whatever the lag. The result goes back as an event.
 signal changed
 const PORT := 27800
-const PROTO := 9
+const PROTO := 11
 const JOIN_TIMEOUT := 8.0
 static var rec: Variant = null      ## while a blow is being decided: the effects to replay on the other PC
 
@@ -151,6 +151,8 @@ func _got(m: Array) -> void:
 			if on and not host and m[1] == _key: game.do_ko(game.f2 if m[2] else game.f1)
 		"end":
 			if on and not host: game.finish_match()
+		"paper":
+			if on and game.f1: var d: Dictionary = game.field.double_of(game.f1); if not d.is_empty(): game.field.burst(d, null)
 		"lobby":
 			if on and not host: _to_lobby()
 		"dead":
@@ -171,6 +173,7 @@ func send_set() -> void: map = [-1, false]; _send(["set", game.pick, foe_pick], 
 func _foe(i: Variant) -> void: foe_pick = clampi(int(i), 0, Moves.ROSTER.size() - 1); foe_hover = foe_pick; foe_locked = false
 ## The host moves over the maps, then settles on one
 func set_map(i: int, chosen: bool) -> void: if state == "linked" and host: _send(["map", i, chosen], true)
+func paper() -> void: _send(["paper"], true)
 func next_round() -> void: _key += 1; _send(["round", _key, game.round_n], true)
 func end_match() -> void: _send(["end"], true)
 func back_to_lobby() -> void: _send(["lobby"], true); _to_lobby()

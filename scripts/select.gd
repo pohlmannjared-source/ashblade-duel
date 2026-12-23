@@ -1,8 +1,9 @@
 class_name SelectScreen extends Control
 ## Fighter select: portrait tiles along the bottom, both choices posing large on either side. Then the map, then a versus splash.
 ## Slot 0 is always the player on this PC (left, red). Slot 1 is player 2, the CPU or the online friend (right, blue).
-const RND := 6                      ## the "?" tile. The tiles before it are Moves.ROSTER
-const TILE := Vector2(94, 128)
+const RND := 9                      ## the "?" tile. The tiles before it are Moves.ROSTER
+const COLS := 5                     ## tiles in a row
+const TILE := Vector2(110, 84)
 const GAP := 9.0
 const SKEW := 18.0
 const RED := Color(0.93, 0.16, 0.10)
@@ -30,7 +31,7 @@ var _surprise := false
 var _shown := [-1, -1]
 var _t := 0.0
 var _st := 0.0
-var _cx := [0.0, 0.0]               ## cursor positions, sliding between tiles
+var _cx := [Vector2.ZERO, Vector2.ZERO] ## cursor positions, sliding between tiles
 var _lt := [9.0, 9.0]               ## time since each choice was made
 var _nt := [9.0, 9.0]               ## time since each name changed
 var _leave_t := 0.0
@@ -51,7 +52,7 @@ func _ready() -> void:
 	for m in Arena.MAPS: _maps.append(load("res://assets/textures/map_%s.png" % m.id))
 	if mode == "online": cur[1] = game.net.foe_hover
 	_build_set(); game.selecting = true; game.hud.show_fight = false
-	for i in 2: _show(i); _cx[i] = _tile_pos(cur[i]).x
+	for i in 2: _show(i); _cx[i] = _tile_pos(cur[i])
 	if mode == "online": game.net.set_pick(cur[0], false)
 func _exit_tree() -> void:
 	game.selecting = false; _set.queue_free()
@@ -83,6 +84,8 @@ func act(p: int, a: String) -> void:
 	match a:
 		"left", "right":
 			if not _busy(s): _move(s, posmod(cur[s] + (1 if a == "right" else -1), RND + 1))
+		"up", "down":
+			if not _busy(s): _move(s, (cur[s] + COLS) % (RND + 1))
 		"ok": if not _busy(s): _choose(s)
 		"back":
 			if _roll[0] > 0.0 or _roll[1] > 0.0: return
@@ -172,7 +175,7 @@ func _show(s: int) -> void:
 func _process(dt0: float) -> void:
 	var dt := dt0 / maxf(Engine.time_scale, 0.05); _t += dt; _st += dt; _leave_t -= dt
 	for s in 2:
-		_lt[s] += dt; _nt[s] += dt; _cx[s] = lerpf(_cx[s], _tile_pos(cur[s]).x, 1.0 - exp(-22.0 * dt))
+		_lt[s] += dt; _nt[s] += dt; _cx[s] = _cx[s].lerp(_tile_pos(cur[s]), 1.0 - exp(-22.0 * dt))
 		if _roll[s] > 0.0: # the roulette
 			var was: float = _roll[s]; _roll[s] -= dt
 			if _roll[s] <= 0.0: _roll[s] = 0.0; cur[s] = randi() % RND; _nt[s] = 0.0; _show(s); _choose(s)
@@ -200,16 +203,18 @@ func _input(e: InputEvent) -> void:
 	var p := 0; var a := ""
 	if e is InputEventJoypadButton or e is InputEventJoypadMotion:
 		if _two(): p = 1 if _pads() < 2 or e.device != 0 else 0
-		if e is InputEventJoypadButton and e.pressed: a = {JOY_BUTTON_DPAD_LEFT: "left", JOY_BUTTON_DPAD_RIGHT: "right", JOY_BUTTON_A: "ok", JOY_BUTTON_X: "ok", JOY_BUTTON_START: "ok", JOY_BUTTON_B: "back"}.get(e.button_index, "")
-		elif e is InputEventJoypadMotion and e.axis == JOY_AXIS_LEFT_X:
-			var d := signi(int(e.axis_value * 1.8)); var w: int = _axis.get(e.device, 0)
+		if e is InputEventJoypadButton and e.pressed: a = {JOY_BUTTON_DPAD_LEFT: "left", JOY_BUTTON_DPAD_RIGHT: "right", JOY_BUTTON_DPAD_UP: "up", JOY_BUTTON_DPAD_DOWN: "down", JOY_BUTTON_A: "ok", JOY_BUTTON_X: "ok", JOY_BUTTON_START: "ok", JOY_BUTTON_B: "back"}.get(e.button_index, "")
+		elif e is InputEventJoypadMotion and e.axis in [JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y]:
+			var d := signi(int(e.axis_value * 1.8)); var ax: int = e.device * 2 + e.axis; var w: int = _axis.get(ax, 0)
 			if absf(e.axis_value) < 0.35: d = 0
 			elif d == 0: d = w
-			_axis[e.device] = d
-			if d != w and d != 0: a = "right" if d > 0 else "left"
+			_axis[ax] = d
+			if d != w and d != 0: a = (["left", "right"] if e.axis == JOY_AXIS_LEFT_X else ["up", "down"])[int(d > 0)]
 	elif e is InputEventKey and e.pressed:
 		if e.is_action("ui_left", true) or Binds.code_of(e) in Binds.map.left: a = "left"
 		elif e.is_action("ui_right", true) or Binds.code_of(e) in Binds.map.right: a = "right"
+		elif e.is_action("ui_up", true) or Binds.code_of(e) in Binds.map.forward: a = "up"
+		elif e.is_action("ui_down", true) or Binds.code_of(e) in Binds.map.back: a = "down"
 		elif e.is_echo(): return
 		elif e.is_action("ui_accept", true) or Binds.code_of(e) in Binds.map.light: a = "ok"
 		elif e.physical_keycode in [KEY_ESCAPE, KEY_BACKSPACE]: a = "back"
@@ -263,15 +268,15 @@ func _draw_map() -> void:
 		draw_rect(r, Color(1, 1, 1, 0.9) if i == spin else Color(0.55, 0.45, 0.30, 0.8), false, 3.0 if i == spin else 1.5)
 	if intro >= 1.0:
 		var g := 4.0 + (0.0 if stage != "map" else 2.5 * (0.5 + 0.5 * sin(_t * 7.0))); var c := Rect2(Vector2(_mx, _card_pos(0).y), CARD); draw_rect(c.grow(g + 2.0), Color(GOLD.r, GOLD.g, GOLD.b, 0.3), false, 9.0); draw_rect(c.grow(g), GOLD.lightened(0.3 if stage == "map" else 0.7), false, 3.5)
-	var tip := "%s / arrows  move     Enter or click  choose     Esc  back" % ("A D" if Binds.map.left[0] == "k%d" % KEY_A and Binds.map.right[0] == "k%d" % KEY_D else "Left/right")
+	var tip := "%s / arrows  move     Enter or click  choose     Esc  back" % ("W A S D" if Binds.map.left[0] == "k%d" % KEY_A and Binds.map.right[0] == "k%d" % KEY_D else "Left/right")
 	if mode == "online": tip = "Press Esc again to disconnect" if _leave_t > 0.0 else ("Your friend is the host and picks the stage     Esc  disconnect" if _guest() else tip.replace("back", "disconnect"))
 	_txt(_small, Vector2(0, H - 16), tip if stage == "map" else "", 15, Color(0.86, 0.83, 0.76), HORIZONTAL_ALIGNMENT_CENTER, W, 4)
 	var fl := 0.6 * clampf(1.0 - _st / 0.3, 0, 1); if stage == "mapped": fl = maxf(fl, clampf((_st - MAP_TIME + 0.15) / 0.15, 0, 1))
 	draw_rect(Rect2(0, 0, W, H), Color(1, 0.96, 0.88, fl))
 
 func _tile_pos(i: int) -> Vector2:
-	var w := (RND + 1) * TILE.x + RND * GAP
-	return Vector2(size.x * 0.5 - w * 0.5 + i * (TILE.x + GAP), size.y - 48.0 - TILE.y)
+	var w := COLS * TILE.x + (COLS - 1) * GAP; var up := 0 if i >= COLS else 1
+	return Vector2(size.x * 0.5 - w * 0.5 + (i % COLS) * (TILE.x + GAP) + SKEW * (up - 0.5) * (1.0 + GAP / TILE.y), size.y - 42.0 - TILE.y - up * (TILE.y + GAP))
 func _tile_at(p: Vector2) -> int:
 	for i in RND + 1:
 		var o := _tile_pos(i); var y := (p.y - o.y) / TILE.y; var x := p.x - o.x - SKEW * (0.5 - y)
@@ -318,19 +323,19 @@ func _draw() -> void:
 		draw_colored_polygon(_para(o + Vector2(5, 7), TILE), Color(0, 0, 0, 0.5))
 		if i < RND: _pic(_pics[i], o, TILE, Color(1.12, 1.12, 1.12) if hot else Color(0.50, 0.50, 0.54), SKEW, 1.12 if hot else 1.0)
 		else:
-			draw_colored_polygon(_para(o, TILE), Color(0.20, 0.16, 0.10) if hot else Color(0.09, 0.08, 0.08)); _txt(_big, o + Vector2(0, 86), "?", 72, GOLD if hot else Color(0.55, 0.47, 0.32), HORIZONTAL_ALIGNMENT_CENTER, TILE.x)
-		var nb := PackedVector2Array([o + Vector2(-SKEW * 0.5 + 3.4, TILE.y - 24), o + Vector2(TILE.x - SKEW * 0.5 + 3.4, TILE.y - 24), o + Vector2(TILE.x - SKEW * 0.5, TILE.y), o + Vector2(-SKEW * 0.5, TILE.y)])
-		draw_colored_polygon(nb, Color(0, 0, 0, 0.72)); _txt(_big, o + Vector2(-7, TILE.y - 6), Moves.ROSTER[i].name if i < RND else "RANDOM", 14 if i < RND and Moves.ROSTER[i].name.length() > 9 else 16, Color(1, 1, 1) if hot else Color(0.66, 0.64, 0.60), HORIZONTAL_ALIGNMENT_CENTER, TILE.x, 0)
+			draw_colored_polygon(_para(o, TILE), Color(0.20, 0.16, 0.10) if hot else Color(0.09, 0.08, 0.08)); _txt(_big, o + Vector2(0, 58), "?", 54, GOLD if hot else Color(0.55, 0.47, 0.32), HORIZONTAL_ALIGNMENT_CENTER, TILE.x)
+		var nb := PackedVector2Array([o + Vector2(-SKEW * 0.5 + 4.2, TILE.y - 20), o + Vector2(TILE.x - SKEW * 0.5 + 4.2, TILE.y - 20), o + Vector2(TILE.x - SKEW * 0.5, TILE.y), o + Vector2(-SKEW * 0.5, TILE.y)])
+		draw_colored_polygon(nb, Color(0, 0, 0, 0.72)); _txt(_big, o + Vector2(-7, TILE.y - 4), Moves.ROSTER[i].name if i < RND else "RANDOM", 14 if i < RND and Moves.ROSTER[i].name.length() > 9 else 16, Color(1, 1, 1) if hot else Color(0.66, 0.64, 0.60), HORIZONTAL_ALIGNMENT_CENTER, TILE.x, 0)
 		_line(_para(o, TILE), Color(1, 1, 1, 0.9) if spin else Color(0.55, 0.45, 0.30, 0.8), 3.0 if spin else 1.5)
 	if intro >= 1.0:
-		var same := absf(_cx[0] - _cx[1]) < 30.0
+		var same: bool = _cx[0].distance_to(_cx[1]) < 30.0
 		for s in [1, 0]:
 			if not active[s] and not locked[s]: continue
 			var c: Color = [RED, BLUE][s]; var pulse := 0.5 + 0.5 * sin(_t * 7.0); var g := 5.0 + (0.0 if locked[s] else pulse * 3.0) + (5.0 if same and s == 1 else 0.0)
-			var o := Vector2(_cx[s], _tile_pos(0).y); _line(_para(o, TILE, SKEW, g + 2.0), Color(c.r, c.g, c.b, 0.35), 10.0); _line(_para(o, TILE, SKEW, g), c.lightened(0.25 + 0.35 * exp(-_lt[s] * 4.0)), 4.0)
+			var o: Vector2 = _cx[s]; _line(_para(o, TILE, SKEW, g + 2.0), Color(c.r, c.g, c.b, 0.35), 10.0); _line(_para(o, TILE, SKEW, g), c.lightened(0.25 + 0.35 * exp(-_lt[s] * 4.0)), 4.0)
 			var tw := 30.0 + 11.0 * _who(s).length(); var tp := o + (Vector2(SKEW * 0.5 - g - 4, -g - 26) if s == 0 else Vector2(TILE.x + SKEW * 0.5 + g + 4 - tw, -g - 26))
 			draw_colored_polygon(_para(tp, Vector2(tw, 25), 6.0), c); _txt(_big, tp + Vector2(0, 20), _who(s), 19, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, tw, 0)
-	var tip := "%s / arrows  move     Enter or click  choose     Esc  back" % ("A D" if Binds.map.left[0] == "k%d" % KEY_A and Binds.map.right[0] == "k%d" % KEY_D else "Left/right")
+	var tip := "%s / arrows  move     Enter or click  choose     Esc  back" % ("W A S D" if Binds.map.left[0] == "k%d" % KEY_A and Binds.map.right[0] == "k%d" % KEY_D else "Left/right")
 	if mode == "online":
 		if locked[0] and not locked[1]: tip = "Waiting for your friend to choose...     Esc  change fighter"
 		elif not locked[0]: tip = "Press Esc again to disconnect" if _leave_t > 0.0 else tip.replace("back", "disconnect")

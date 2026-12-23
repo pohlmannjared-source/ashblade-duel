@@ -1,6 +1,6 @@
 extends Node3D
 ## Dev tool: renders a model from several angles. godot scenes/viewer.tscn -- crane [out_prefix]
-const OWNER := {dao = "rakshasa", jian = "crane", yan = "swallow", spear = "immortal", flask = "immortal", kama = "puppeteer", qiang = "crane", axe = "rakshasa", changdao = "swallow", hammer = "ember", willow = "immortal", crescent = "puppeteer"}
+const OWNER := {marker = "warden", seg = "viper", coffin = "warden", bell = "warden", fang = "viper", hilt = "viper", needles = "viper", sting = "viper", fan = "crow", parasol = "crow", canopy = "crow", dao = "rakshasa", jian = "crane", yan = "swallow", spear = "immortal", flask = "immortal", kama = "puppeteer", qiang = "crane", axe = "rakshasa", changdao = "swallow", hammer = "ember", willow = "immortal", crescent = "puppeteer"}
 func _ready() -> void:
 	var a := OS.get_cmdline_user_args()
 	var who := a[0] if a.size() else "crane"
@@ -16,7 +16,7 @@ func _ready() -> void:
 	e.tonemap_mode = Environment.TONE_MAPPER_AGX; e.tonemap_exposure = 1.3
 	for l in [[Vector3(-35, 35, 0), 2.6, Color(1, 0.93, 0.85)], [Vector3(-20, 200, 0), 1.8, Color(0.6, 0.75, 1)]]:
 		var d := DirectionalLight3D.new(); d.rotation_degrees = l[0]; d.light_energy = l[1]; d.light_color = l[2]; d.shadow_enabled = true; d.directional_shadow_max_distance = 12; add_child(d)
-	var hy := 0.18 if who == "rakshasa" else 0.0
+	var hy: float = {rakshasa = 0.18, warden = 0.2}.get(who, 0.0)
 	var c := Camera3D.new(); add_child(c); c.fov = 28
 	get_window().size = Vector2i(1600, 1000); get_viewport().msaa_3d = Viewport.MSAA_4X
 	if a.size() > 2:

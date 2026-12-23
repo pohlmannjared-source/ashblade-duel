@@ -6,7 +6,8 @@ class_name Masters
 const EMBER := {
 	name = "HEI YAN", full = "Hei Yan, the Ember Fist", title = "The Ember Fist", model = "ember", weapon = "", fists = true, nimble = false, voice = 0.86, tint = Color(1.0, 0.48, 0.14), trail = Color(1.0, 0.50, 0.18),
 	hp = 1000.0, qi = 110.0, run = 4.7, walk = 2.9, sprint = 6.7, blade = [0.0, 0.62], reach = 0.55, near = 0.86, range = 2.3, edge_range = [3.0, 6.0], gap = 0.09, radius = 0.40, armor = true, cost_azure = 25.0, cost_crimson = 40.0, power = "heat",
-	stance = {hy = -0.17, hyaw = -30, cyaw = -32, cpit = 8, raz = -38, rr = 0.36, rh = 1.12, baz = 10, laz = 6, lr = 0.52, lh = 1.34, lbaz = -8, lbel = 42, lfx = 0.18, lfz = 0.27, lfy = 6, rfx = -0.20, rfz = -0.27, rfy = -50, look = 0.9},
+	evade = "shoulder",
+	stance = {hy = -0.26, hpit = 6, hyaw = -38, cyaw = -42, cpit = 13, raz = -38, rr = 0.36, rh = 1.12, baz = 10, laz = 6, lr = 0.52, lh = 1.34, lbaz = -8, lbel = 42, lfx = 0.21, lfz = 0.34, lfy = 6, rfx = -0.24, rfz = -0.33, rfy = -58, look = 0.95},
 	guard = {hy = -0.22, hyaw = -8, cyaw = -6, cpit = 12, raz = -8, rr = 0.36, rh = 1.42, baz = 0, laz = 10, lr = 0.42, lh = 1.36, lbaz = 0, lbel = 20, lfx = 0.18, lfz = 0.27, rfx = -0.20, rfz = -0.24, rfy = -40},
 	sprint_pose = {hy = -0.15, hpit = 16, cpit = 32, cyaw = 0, hyaw = 0, raz = -70, rr = 0.36, rh = 1.05, laz = 70, lr = 0.38, lh = 1.05, lbel = 0},
 	style = "Gauntlets.  Grabs and pressure", rate = [0.8, 0.8, 0.2],
@@ -188,8 +189,9 @@ const EMBER := {
 ## "edge" is a drink: slow and wide open, then the next blows hit harder.
 const IMMORTAL := {
 	name = "BAI HE", full = "Bai He, the Drunken Immortal", title = "The Drunken Immortal", model = "immortal", weapon = "spear", prop = "flask", nimble = true, voice = 0.92, tint = Color(0.50, 1.0, 0.45), trail = Color(0.72, 0.95, 0.72), loose = 0.78, gait = "drunk",
-	hp = 1010.0, qi = 100.0, run = 4.6, walk = 2.8, sprint = 6.6, blade = [0.30, 1.50], near = 1.42, range = 3.4, edge_range = [3.8, 99.0], gap = -0.36, radius = 0.36, armor = false, cost_azure = 25.0, cost_crimson = 40.0, power = "drink",
-	stance = {hy = -0.12, hyaw = -40, cyaw = -50, cpit = 4, raz = -98, rr = 0.36, rh = 1.02, baz = 14, bel = 10, l2h = 1, laz = 30, lr = 0.44, lh = 1.15, lfx = 0.13, lfz = 0.27, lfy = 10, rfx = -0.16, rfz = -0.27, rfy = -60, look = 0.9},
+	hp = 950.0, qi = 100.0, run = 4.6, walk = 2.8, sprint = 6.6, blade = [0.30, 1.50], near = 1.42, range = 3.4, edge_range = [3.8, 99.0], gap = -0.36, radius = 0.36, armor = false, cost_azure = 25.0, cost_crimson = 40.0, power = "drink",
+	evade = "reel",
+	stance = {hy = -0.16, hz = -0.06, hyaw = -44, cyaw = -56, cpit = 2, crol = 6, raz = -98, rr = 0.36, rh = 1.02, baz = 14, bel = 10, l2h = 1, laz = 30, lr = 0.44, lh = 1.15, lfx = 0.12, lfz = 0.32, lfy = 12, rfx = -0.18, rfz = -0.30, rfy = -66, look = 0.95},
 	guard = {hy = -0.17, hyaw = -20, cyaw = -20, cpit = 4, raz = -46, rr = 0.42, rh = 1.05, baz = 78, bel = 30, l2h = 1, lfx = 0.14, lfz = 0.28, rfx = -0.16, rfz = -0.26, rfy = -50},
 	sprint_pose = {hy = -0.12, hpit = 12, cpit = 28, cyaw = -20, hyaw = -6, l2h = 0, raz = -100, rr = 0.42, rh = 0.98, baz = -172, bel = 14, laz = 80, lr = 0.50, lh = 1.10},
 	style = "Spear and gourd.  Sways low", rate = [0.6, 0.6, 1.0],
@@ -353,8 +355,9 @@ const IMMORTAL := {
 ## "edge" throws the hook: caught, the opponent is dragged in; parried, Mo Lian is.
 const PUPPETEER := {
 	name = "MO LIAN", full = "Mo Lian, the Hollow Puppeteer", title = "The Hollow Puppeteer", model = "puppeteer", weapon = "kama", chain = true, nimble = true, voice = 1.06, tint = Color(0.72, 0.34, 1.0), trail = Color(0.70, 0.52, 0.95), loose = 0.62, push = 1.9, gait = "puppet",
-	hp = 1100.0, qi = 100.0, run = 4.4, walk = 2.9, sprint = 6.6, blade = [0.30, 0.26], reach = 2.5, near = 2.1, range = 3.9, edge_range = [2.6, 5.2], gap = 0.09, radius = 0.36, armor = false, cost_azure = 25.0, cost_crimson = 40.0,
-	stance = {hy = -0.05, hyaw = -16, cyaw = -20, cpit = 2, raz = -74, rr = 0.46, rh = 1.20, baz = -14, bel = 0, len = 0.52, laz = 34, lr = 0.46, lh = 1.34, lfx = 0.10, lfz = 0.17, lfy = 8, rfx = -0.12, rfz = -0.19, rfy = -36, look = 1.0},
+	hp = 1060.0, qi = 100.0, run = 4.4, walk = 2.9, sprint = 6.6, blade = [0.30, 0.26], reach = 2.5, near = 2.1, range = 3.9, edge_range = [2.6, 5.2], gap = 0.09, radius = 0.36, armor = false, cost_azure = 25.0, cost_crimson = 40.0,
+	evade = "wheel",
+	stance = {hy = -0.09, hyaw = -22, cyaw = -30, cpit = 8, crol = 8, raz = -74, rr = 0.46, rh = 1.20, baz = -14, bel = 0, len = 0.52, laz = 34, lr = 0.46, lh = 1.34, lfx = 0.10, lfz = 0.17, lfy = 8, rfx = -0.12, rfz = -0.19, rfy = -36, look = 1.0},
 	guard = {hy = -0.13, hyaw = -10, cyaw = -8, cpit = 4, raz = -36, rr = 0.50, rh = 1.02, baz = -60, bel = -30, len = 0.35, laz = 34, lr = 0.50, lh = 1.56, lfx = 0.12, lfz = 0.24, rfx = -0.14, rfz = -0.24},
 	sprint_pose = {hy = -0.10, hpit = 14, cpit = 36, cyaw = 0, hyaw = 0, raz = -130, rr = 0.50, rh = 1.10, baz = -170, bel = 0, len = 0.75, laz = 130, lr = 0.52, lh = 1.10},
 	style = "Chain sickle.  Owns the space", rate = [0.5, 0.6, 1.0],

@@ -48,8 +48,12 @@ const SWAP_CALM := 0.35         ## share of all Qi that comes back when changing
 const DRINK_CHARGES := 4.0      ## blows strengthened by one drink, and by how much
 const DRINK_BONUS := 1.3
 const SWAY_TOP := 0.5           ## top of the body while ducking under a high swing
-const CLOSE := 1.55             ## a chain has no force nearer than this
+const CLOSE := 1.55             ## a chain or a coffin has no force nearer than this
 const CLOSE_LOSS := 0.7
+const VENOM_LIGHT := 15.0       ## how much a clean blow of a venomous weapon adds. At 100 it takes hold
+const VENOM_HEAVY := 25.0
+const VENOM_TIME := 4.5         ## that long no Qi comes back by itself
+const AIR_TURN := 3.1           ## upward speed of a second jump in the air
 const HITSTOP_FLOW := 0.12      ## speed during hit-stop; above 0 so motion never fully freezes
 
 # --- weight and flow: how tightly each part of the body follows its key poses (higher = stiffer), and its bounce (1 = none)
@@ -142,6 +146,10 @@ var _kits: Array[Dictionary] = []
 var _back := false             ## came out of a Veilstep: the next attack is the backstab
 var power := 0.0               ## Hei Yan's heat (0..100) or the charges left from Bai He's gourd
 var _cool := 0.0
+var poison := 0.0              ## seconds left of someone's venom
+var gliding := false
+var _air_turn := true          ## may still change direction in mid-air
+var _drip := 0.0
 var _chain_t := 0.0
 var _go_d := 0.0
 var _pf := [Vector3.ZERO, Vector3.ZERO]
@@ -187,15 +195,15 @@ func setup(data: Dictionary, g: Node) -> void:
 ## Curves, stances and stiffness for one of the two weapons
 func _prepare(i: int) -> Dictionary:
 	var e: Dictionary = sets[i]; rig.equip(i); var c := {}; var k0 := {stance = Moves.stance_of(e), guard = Moves.stance_of(e, "guard"), sprint = Moves.stance_of(e, "sprint_pose"), curves = c}
-	for k in e.moves: c[k] = Moves.compile(e.moves[k], k0.stance) if i == 0 or e.own.has(k) else _kits[0].curves[k]
-	for k in ["show", "lock"]: c["@" + k] = Moves.compile(e[k], k0.stance) if i == 0 else _kits[0].curves["@" + k]
-	for k in Moves.REACT: c["@" + k] = Moves.compile_react(e, k)
+	for k in e.moves: c[k] = Moves.live(e, k, k0.stance) if i == 0 or e.own.has(k) else _kits[0].curves[k]
+	for k in ["show", "lock"]: c["@" + k] = Moves.live(e, k, k0.stance) if i == 0 else _kits[0].curves["@" + k]
+	for k in Moves.REACT: c["@" + k] = Moves.live(e, k, k0.stance)
 	var w := PackedFloat32Array(); w.resize(Rig.N); var z := w.duplicate()
 	for i2 in Rig.N:
 		var g2: Array = BODY
 		if i2 in [Rig.RAZ, Rig.RR, Rig.RH, Rig.BAZ, Rig.BEL, Rig.L2H, Rig.LBAZ, Rig.LBEL] or (rig.two and i2 in [Rig.LAZ, Rig.LR, Rig.LH]): g2 = SWORD
 		elif i2 in [Rig.LAZ, Rig.LR, Rig.LH]: g2 = FREE_ARM
-		elif i2 >= Rig.LFX and i2 <= Rig.RFY: g2 = FEET
+		elif (i2 >= Rig.LFX and i2 <= Rig.RFY) or i2 in [Rig.LFP, Rig.RFP]: g2 = FEET
 		elif i2 in [Rig.SPIN, Rig.AIR, Rig.FLIP, Rig.TILT, Rig.LOOK, Rig.LEN]: g2 = WHOLE
 		w[i2] = g2[0] * (1.0 if d.nimble or g2 == WHOLE else 0.88); z[i2] = g2[1] * (d.get("loose", 1.0) if g2 == BODY or g2 == FREE_ARM else 1.0)
 	k0.w = w; k0.z = z; return k0
@@ -207,7 +215,7 @@ func _wield(i: int) -> void:
 	_hold(i); game.fx.cut_trail(self)
 	if rig.visible and game.phase == "fight": game.fx.flash(rig.grip_w, 0.45, tint, 0.14)
 ## The weapon a move is done with
-func _for(n: String) -> int: return slot if sets[slot].own.has(n) else 0
+func _for(n: String) -> int: return 1 if n in sets[1].get("always", []) else slot if sets[slot].own.has(n) else 0
 func take_up(i: int) -> void: slot = i; _wield(i)
 
 func reset(p: Vector3, y: float) -> void:
@@ -215,18 +223,18 @@ func reset(p: Vector3, y: float) -> void:
 	_rseq = -1; _npos = p; _nyaw = y; _nvel = Vector3.ZERO; _nair = 0.0; clashed = -9.0
 	position = p; yaw = y; hp = d.hp; hp_lag = hp; qi = d.qi; st = S.MOVE; t = 0; vel = Vector3.ZERO; stop = 0; invuln = 0; chain = 0
 	combo = 0; edge_cd = 0; exposed = 0; _breaks = 0; _hurt_t = 0.0; _plain_t = 0.0; _buf = ""; guard_t = 99; guarding = false; rig.visible = true; glow.a = 0; _blend_len = 0; sprinting = false; _dash = false; move = ""; mv = {}
-	air = 0; vy = 0; essence = 0; power = 0; _pv = Vector3.ZERO; _snap_pose(); rig.reset_cloth(); _update_pose(0.016)
+	air = 0; vy = 0; essence = 0; power = 0; poison = 0.0; gliding = false; _air_turn = true; _pv = Vector3.ZERO; _snap_pose(); rig.reset_cloth(); _update_pose(0.016)
 	_mark()
 
 # --- online: what is sent about this fighter, and how the other PC shows it
 func net_state() -> Array:
-	return [seq, st, t, move if st == S.ATTACK or st == S.EXEC else react, position, yaw, vel, air, vy, hp, qi, essence, slot, edge_cd, guarding, sprinting, dodge_dir, _go_d, rig.visible, _jump_flip, chain, holding, power, locked, swap_cd]
+	return [seq, st, t, move if st == S.ATTACK or st == S.EXEC else react, position, yaw, vel, air, vy, hp, qi, essence, slot, edge_cd, guarding, sprinting, dodge_dir, _go_d, rig.visible, _jump_flip, chain, holding, power, locked, swap_cd, poison, gliding]
 func net_take(p: Array, take_state: bool, take_res: bool) -> void:
-	if p.size() < 25 or not (p[4] is Vector3) or not (p[4] as Vector3).is_finite(): return
-	if take_res: hp = p[9]; qi = p[10]; essence = p[11]; power = p[22]
+	if p.size() < 27 or not (p[4] is Vector3) or not (p[4] as Vector3).is_finite(): return
+	if take_res: hp = p[9]; qi = p[10]; essence = p[11]; power = p[22]; poison = p[25]
 	if not take_state: return
 	if p[1] == S.ATTACK: _npt = p[2]
-	locked = p[23]; swap_cd = p[24]; slot = 1 if p[12] is int and p[12] == 1 else 0; edge_cd = p[13]; guarding = p[14]; sprinting = p[15]; dodge_dir = p[16]; chain = p[20]; holding = p[21]
+	locked = p[23]; swap_cd = p[24]; slot = 1 if p[12] is int and p[12] == 1 else 0; edge_cd = p[13]; guarding = p[14]; sprinting = p[15]; dodge_dir = p[16]; chain = p[20]; holding = p[21]; gliding = p[26]
 	_npos = p[4]; _nyaw = p[5]; _nvel = p[6]; _nair = p[7]; vy = p[8]
 	if not st in [S.ATTACK, S.EXEC]: _wield(slot)
 	var s2: S = p[1]; var pt: float = p[2]; var nm: String = p[3]
@@ -313,7 +321,7 @@ func _start_blend(len_: float) -> void:
 
 func _enter(s2: S, blend := 0.09) -> void:
 	if s2 != S.ATTACK and s2 != S.EXEC: _wield(slot)
-	st = s2; holding = false; t = 0.0; seq += 1; _start_blend(blend)
+	st = s2; holding = false; gliding = false; t = 0.0; seq += 1; _start_blend(blend)
 
 func start_move(n: String) -> void:
 	_wield(_for(n)); move = n; mv = d.moves[n]; hit_i = {}; _swung = false; _chain_t = CHAIN_MEMORY; holding = false; _held_t = 0.0; _let_go = false; _npt = 0.0
@@ -322,7 +330,7 @@ func start_move(n: String) -> void:
 	if _go_d > 0.0 and to_foe().dot(aim()) > 0.6 and mv.get("type", "") == "" and not mv.has("grab"): # openers reach for a distant opponent instead of cutting air
 		var gap := dist() - (float(d.get("near", 1.12)) + 0.38) * rig.s
 		if gap > _go_d and gap < _go_d + 2.4: _go_d = minf(gap, _go_d + LUNGE_BONUS)
-	if mv.has("aerial"): vy = mv.aerial
+	if mv.has("aerial") and not mv.has("rise"): vy = mv.aerial
 	sprinting = false; _enter(S.ATTACK, 0.07)
 	if mv.has("grab"): game.fx.flash(rig.chest_w + fwd() * 0.35, 0.7, Color(1.0, 0.82, 0.4)); game.sfx.play("dodge", position, 0.75)
 	if mv.get("type", "") != "":
@@ -357,7 +365,7 @@ func tick(dt: float) -> void:
 	t += dt * (HOLD_RATE if holding else 1.0); _chain_t -= dt
 	if _chain_t <= 0.0 and st != S.ATTACK: chain = 0; hstep = 0
 	if _back and st != S.VEIL and not (foe.st == S.REACT and foe.react == "veiled"): _back = false
-	_buf_t -= dt; invuln -= dt; edge_cd = maxf(0, edge_cd - dt); swap_cd = maxf(0, swap_cd - dt); guard_gap += dt; exposed -= dt; _hurt_t -= dt; _plain_t -= dt
+	_buf_t -= dt; invuln -= dt; edge_cd = maxf(0, edge_cd - dt); swap_cd = maxf(0, swap_cd - dt); guard_gap += dt; exposed -= dt; poison = maxf(0.0, poison - dt); _hurt_t -= dt; _plain_t -= dt
 	if _hurt_t <= 0.0: _breaks = 0
 	glow.a = move_toward(glow.a, 0.0, dt * 3.0)
 	if _buf_t <= 0.0: _buf = ""
@@ -373,7 +381,7 @@ func tick(dt: float) -> void:
 	var target := Vector3.ZERO
 	match st:
 		S.MOVE, S.GUARD:
-			qi = minf(d.qi, qi + QI_REGEN * dt * (0.25 if st == S.GUARD else 1.0))
+			if poison <= 0.0: qi = minf(d.qi, qi + QI_REGEN * dt * (0.25 if st == S.GUARD else 1.0))
 			if g and st == S.MOVE: st = S.GUARD
 			elif not g and st == S.GUARD: st = S.MOVE
 			sprinting = inp.sprint and want.length() > 0.3 and st == S.MOVE
@@ -422,6 +430,11 @@ func tick(dt: float) -> void:
 		S.EXEC: _tick_exec(dt)
 		S.JUMP:
 			vel = vel.move_toward(want * d.run, dt * 7.0); _turn(want, 8.0, dt)
+			if d.has("glide"):
+				if _buf == "jump" and _air_turn and t > 0.10: # beats the air once and goes another way
+					_buf = ""; _air_turn = false; vel = want.limit_length(1.0) * d.run * 1.35; vy = maxf(vy, AIR_TURN); _enter(S.JUMP, 0.08)
+					_jump_flip = 0.0 if want.length() < 0.3 else (-1.0 if want.dot(fwd()) < -0.4 else 1.0); game.sfx.play("dodge", position, 1.15); game.fx.ink(rig.chest_w, Vector3.UP, 0.5, Color(0.03, 0.03, 0.04))
+				gliding = inp.get("jump", false) and vy < 0.3
 			if t > 0.10 and _buf in ["light", "heavy"] and air > 0.35:
 				var n2 := "a1" if _buf == "light" else "a2"
 				_buf = ""; start_move(n2)
@@ -434,9 +447,12 @@ func tick(dt: float) -> void:
 		if st == S.ATTACK and mv.has("plunge") and t >= mv.plunge: vy = -13.0
 		elif st == S.ATTACK and mv.has("aerial"): gv = 8.0
 		vy -= gv * dt; air += vy * dt
+		if gliding: vy = maxf(vy, -float(d.glide))
 		if air <= 0.0:
-			air = 0.0; vy = 0.0; game.sfx.play("step%d" % randi_range(1, 3), position); game.fx.dust(position + Vector3(0, 0.04, 0), 0.22)
-			if st == S.JUMP or (st == S.ATTACK and mv.has("aerial") and not mv.has("plunge")): chain = maxi(chain, 1); _chain_t = CHAIN_MEMORY; _to_move()
+			air = 0.0; vy = 0.0; _air_turn = true; game.sfx.play("step%d" % randi_range(1, 3), position); game.fx.dust(position + Vector3(0, 0.04, 0), 0.22)
+			if st == S.JUMP or (st == S.ATTACK and mv.has("aerial") and not mv.has("plunge")): 
+				if d.has("glide"): do_react("land") # all that flying is paid for on the ground
+				else: chain = maxi(chain, 1); _chain_t = CHAIN_MEMORY; _to_move()
 	position += vel * dt
 	position = game.clamp_pos(position)
 	if not _carried(dt) and st == S.HELD and t > 1.2 and foe.st != S.EXEC: _to_move() # the hold never came to anything (a bad connection)
@@ -602,6 +618,10 @@ func _tick_attack(dt: float, want: Vector3) -> void:
 		game.fx.ring(c, mv.area[1], Color(1.0, 0.25, 0.08)); game.fx.dust(c, 1.0)
 		if Vector2(foe.position.x - c.x, foe.position.z - c.z).length() < mv.area[1] and not hit_i.has(0):
 			foe.take_hit(self, mv.area[2], mv.area[3], "knock", mv.get("type", "normal"), foe.position + Vector3(0, 0.5, 0))
+	if mv.has("rise") and t >= mv.rise and not hit_i.has("rise"): hit_i["rise"] = true; vy = mv.aerial
+	if mv.has("mark") and t >= mv.mark[0] and not hit_i.has("mark"): hit_i["mark"] = true; game.field.plant(self, position + fwd() * mv.mark[1])
+	if mv.has("ring") and t >= mv.ring and not hit_i.has("ring"): hit_i["ring"] = true; game.field.toll(self)
+	if mv.has("double") and t >= mv.double and not hit_i.has("double"): hit_i["double"] = true; game.field.leave(self)
 	if puppet: return # its owner decides what comes next
 	if t >= mv.cancel and _buf != "" and air <= 0.0: _try_action(want)
 	elif _buf == "surge" and essence >= SURGE_COST and air <= 0.0 and not mv.has("surge") and t > 0.05 and not _cutting(): _try_action(want)
@@ -664,7 +684,7 @@ func _sweep_part(i: int, h: Array, part: String, lo: Vector3, hi: Vector3) -> bo
 		var t0: Vector3 = (_pt2 if l2 else _pt) if leg < 0 else _pf[leg]; var t1: Vector3 = (rig.tip2 if l2 else rig.tip) if leg < 0 else rig.foot_w[leg]
 		if body: b0 = position + Vector3(0, 0.95 * rig.s, 0); b1 = b0 + fwd() * 0.35; t0 = rig.chest_w; t1 = t0 + fwd() * 0.35
 		if foe.downed(): return true
-		var thick := 0.26 if leg >= 0 or body else (0.16 if rig.fists else 0.10)
+		var thick := 0.26 if leg >= 0 or body else (0.16 if rig.fists else 0.10 + float(d.get("girth", 0.0)))
 		for k in 5:
 			var f := k / 4.0
 			var pts := Geometry3D.get_closest_points_between_segments(b0.lerp(b1, f), t0.lerp(t1, f), lo, hi)
@@ -673,8 +693,13 @@ func _sweep_part(i: int, h: Array, part: String, lo: Vector3, hi: Vector3) -> bo
 				if foe.puppet: hit_i[i] = true; return true # their PC decides whether this landed
 				if h[4] != "launch" and mv.get("type", "") == "" and foe.attack_type() == "normal" and foe._cutting() and (h[4] == "light") == (foe._blow() == "light") and foe.fwd().dot(-to_foe()) > 0.3: _clash(i, h); return true
 				hit_i[i] = true
-				foe.take_hit(self, h[2] * (CLOSE_LOSS if rig.chain and leg < 0 and dist() < CLOSE else 1.0), h[3], h[4], mv.get("type", "normal"), pts[0].lerp(pts[1], 0.4))
+				foe.take_hit(self, h[2] * (CLOSE_LOSS if rig.chain and leg < 0 and dist() < CLOSE else 0.82 if d.get("crowded", false) and leg < 0 and dist() < CLOSE else 1.0), h[3], h[4], mv.get("type", "normal"), pts[0].lerp(pts[1], 0.4))
 				return true
+		var pd: Dictionary = game.field.double_of(foe)
+		if not pd.is_empty():
+			for k in 3:
+				var f := k / 2.0; var pts := Geometry3D.get_closest_points_between_segments(b0.lerp(b1, f), t0.lerp(t1, f), pd.p + Vector3(0, 0.15, 0), pd.p + Vector3(0, 1.72 * pd.s, 0))
+				if pts[0].distance_to(pts[1]) < 0.36 + thick: hit_i[i] = true; game.field.burst(pd, self); return true
 		return false
 
 ## A grab goes through guard and parry. Anyone dodging, in the air or in the middle of an attack slips it.
@@ -683,7 +708,7 @@ func be_grabbed(att: Fighter) -> void:
 	if st == S.ATTACK and mv.has("grab") and t <= mv.grab[1]: # both reached at once: they shove each other off
 		clashed = Time.get_ticks_usec() / 1e6; att.clashed = clashed; game.net.begin(att); game.sfx.play("thud", position); game.shake(0.12)
 		var n := -to_foe(); do_react("clash"); att.do_react("clash"); vel = n * 4.0; att.vel = -n * 4.0; game.net.commit(att); return
-	var open := st == S.MOVE or st == S.GUARD or (st == S.ATTACK and threat() > 90.0 and not mv.has("surge")) or (st == S.REACT and (react.begins_with("parry") or react.begins_with("blockstun") or react == "clash"))
+	var open := st == S.MOVE or st == S.GUARD or (st == S.ATTACK and threat() > 90.0 and not mv.has("surge")) or (st == S.REACT and (react.begins_with("parry") or react.begins_with("blockstun") or react in ["clash", "land"]))
 	if not open: return
 	game.net.begin(att); att.hit_i["grab"] = true; att.stats.grabs = att.stats.get("grabs", 0) + 1; react = "grabbed"; _enter(S.HELD, 0.08); vel = Vector3.ZERO; chain = 0; _buf = ""; guarding = false; holding = false
 	game.sfx.play("thud", position, 1.15); game.fx.flash(rig.chest_w, 0.9, Color(1.0, 0.82, 0.4)); game.shake(0.15); game.hud.banner("GRABBED", Color(1.0, 0.82, 0.4), 0.7)
@@ -709,10 +734,12 @@ func take_hit(att: Fighter, dmg: float, qd: float, kind: String, type: String, a
 func _take_hit(att: Fighter, dmg: float, qd: float, kind: String, type: String, at: Vector3, ranged: bool) -> void:
 	if st == S.DODGE and t >= DODGE_IFRAMES[0] and t <= DODGE_IFRAMES[1]: return
 	if not ranged and att.d.get("power", "") == "drink" and att.power >= 1.0: att.power -= 1.0; dmg *= DRINK_BONUS; qd *= DRINK_BONUS; game.fx.flash(at, 0.8, att.tint)
+	var toxic: bool = att.d.get("power", "") == "venom"
 	var front := fwd().dot((att.position - position).normalized()) > 0.05
 	var n := (position - att.position).normalized()
 	if guarding and front and (st == S.GUARD or (st == S.REACT and (react.begins_with("blockstun") or react.begins_with("parry") or react == "clash"))) and not type in ["crimson", "surge"]:
 		if guard_t <= (PARRY_FLOW if _flow > 0.0 else PARRY_WINDOW) or (ranged and _volley > 0.0):
+			if toxic: att.power = 0.0
 			var plain := _plain_t > 0.0; _plain_t = 0.0
 			stats.parries += 1; gain(16.0 if not plain else 4.0); _parry_i = (_parry_i + 1) % 3; var pn: String = ["parry", "parry_b", "parry_c"][_parry_i]; qi = minf(d.qi, qi + (14.0 if not plain else 0.0)); guard_t = 99.0; guard_gap = 9.0; _flow = PARRY_FLOW_TIME # that press is spent: the next blow needs its own
 			game.sfx.play("parry", at); game.fx.sparks(at, n, 1.6, Color(0.65, 0.85, 1.0)); game.fx.flash(at, 1.3, Color(0.7, 0.88, 1.0)); game.shake(0.12)
@@ -726,7 +753,8 @@ func _take_hit(att: Fighter, dmg: float, qd: float, kind: String, type: String, 
 			elif not plain and (kind != "light" or att.chain == 0): att.do_react("recoil")
 			return
 		stats.blocks += 1; att.heat_up(4.0); guard_gap = 9.0 # the next press counts, however soon
-		qi -= qd * (1.9 if type == "azure" else 1.0); hp = maxf(1.0, hp - dmg * 0.06)
+		if toxic: att.power = 0.0
+		qi -= qd * (1.9 if type == "azure" else 1.0) * float(d.get("shield", 1.0)); hp = maxf(1.0, hp - dmg * 0.06)
 		game.sfx.play("clash%d" % randi_range(1, 3), at, randf_range(0.92, 1.1)); game.fx.sparks(at, n, 0.8, Color(1.0, 0.72, 0.35))
 		vel = n * (3.6 if kind == "light" else 6.0)
 		if qi <= 0.0: _break(att); return
@@ -736,13 +764,16 @@ func _take_hit(att: Fighter, dmg: float, qd: float, kind: String, type: String, 
 	guard_gap = 9.0; _hurt_t = BREAK_MEMORY
 	if st == S.ATTACK and mv.has("surge") and t < mv.surge + 0.10 and not type in ["crimson", "surge"]: # nothing ordinary stops a surge
 		dmg *= SURGE_GUARD; hp -= dmg; game.fx.sparks(at, n, 0.9, GOLD); game.sfx.play("clash1", at, 0.8); _hitstop(att, 0.04); _after_damage(att, dmg); return
-	if kind == "light" and d.armor and st == S.ATTACK and mv.get("armor", false) and not ranged and not holding:
+	if kind == "light" and d.armor and st == S.ATTACK and mv.get("armor", false) and not ranged and not holding and not (d.get("crowded", false) and dist() < CLOSE): # Shi Gu has no room to brace up close
 		dmg *= 0.75; hp -= dmg; game.fx.sparks(at, n, 0.7, Color(1, 0.6, 0.3)); game.sfx.play("clash1", at, 0.7); _hitstop(att, 0.04); _after_damage(att, dmg); return
 	var mult := 1.0
 	if (st == S.REACT and react in ["veiled", "recoil"]) or att.mv.has("back"): mult = 1.25
 	mult *= maxf(0.55, 1.0 - 0.06 * att.combo)
 	dmg *= mult; hp -= dmg; qi = maxf(0.0, qi - qd * 0.35); att.qi = minf(att.d.qi, att.qi + qd * 0.55)
 	var heavy := kind != "light"; att.gain(5.0 if not heavy else 9.0); gain(2.0)
+	if toxic and poison <= 0.0:
+		att.power = minf(100.0, att.power + (VENOM_HEAVY if heavy else VENOM_LIGHT))
+		if att.power >= 100.0: att.power = 0.0; poison = VENOM_TIME; game.hud.banner("VENOM TAKES HOLD", att.tint, 0.9); game.fx.flash(rig.chest_w, 1.8, att.tint); game.sfx.play("veil", at, 0.7)
 	game.sfx.play("hit_heavy" if heavy else "hit%d" % randi_range(1, 3), at, randf_range(0.93, 1.07))
 	game.fx.ink(at, n + Vector3(0, 0.3, 0), 1.3 if heavy else 0.8, Color(0.22, 0.004, 0.006)); game.fx.sparks(at, n, 0.35, Color(1, 0.8, 0.5)); game.fx.slash_mark(at, att)
 	game.shake(0.28 if heavy else 0.1); _hitstop(att, 0.13 if heavy else 0.065)
@@ -919,6 +950,7 @@ func _update_pose(dt: float) -> void:
 				_goal[Rig.HY] -= 0.09 * c; _goal[Rig.HZ] -= 0.10 * c; _goal[Rig.CPIT] += 7.0 * c; _goal[Rig.CYAW] -= 12.0 * c; _goal[Rig.CROL] += q * 1.3; _goal[Rig.RH] += q * 0.006; _goal[Rig.BEL] += q * 1.6 + 8.0 * c; _goal[Rig.LBEL] += 8.0 * c - q * 1.6
 		S.REACT, S.HELD, S.DEAD, S.SCENE:
 			_goal = Moves.sample(_curves["@" + react], t, _goal)
+			if rig.canopy and (react.begins_with("blockstun") or react.begins_with("parry")): _goal[Rig.LEN] = 1.0; _goal[Rig.BAZ] = 4.0; _goal[Rig.BEL] = 12.0; _goal[Rig.RAZ] = -14.0
 			if st == S.SCENE and gaze != Vector3.ZERO: # never stands frozen while on show
 				var q := smoothstep(0.3, 1.6, t); var a := _idle * 1.9
 				if rig.chain and react == "show": _goal[Rig.BEL] += maxf(0.0, t - 1.6) * 330.0
@@ -928,7 +960,7 @@ func _update_pose(dt: float) -> void:
 		S.VEIL:
 			for i in Rig.N: _goal[i] = _stance[i]
 			_goal[Rig.HY] = -0.35; _goal[Rig.CPIT] = 24
-	_springs(dt); _feet(dt)
+	_springs(dt); _feet(dt); _voice(dt)
 	rig.wind = game.wind
 	var shake_ := Vector3.ZERO
 	if stop > 0.0 and st == S.REACT: shake_ = Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * 0.018
@@ -938,8 +970,23 @@ func _update_pose(dt: float) -> void:
 	rig.set_flash(glow)
 	if d.has("power"):
 		if not puppet and d.power == "heat": _cool -= dt; if _cool < 0.0 and power < 100.0: power = maxf(0.0, power - 5.0 * dt)
-		rig.set_heat(0.30 + power * 0.013 + (0.35 * sin(_idle * 9.0) + 0.35 if power >= 100.0 else 0.0) if d.power == "heat" else 0.4 + power * 0.4)
+		rig.set_heat(0.30 + power * 0.013 + (0.35 * sin(_idle * 9.0) + 0.35 if power >= 100.0 else 0.0) if d.power == "heat" else (0.35 + power * 0.011 if d.power == "venom" else 0.4 + power * 0.4))
+	if poison > 0.0 and dt > 0.0:
+		_drip -= dt
+		if _drip <= 0.0: _drip = 0.22; game.fx.ink(rig.chest_w + Vector3(randf_range(-0.2, 0.2), randf_range(-0.5, 0.4), randf_range(-0.2, 0.2)), Vector3.UP, 0.35, Color(0.10, 0.34, 0.03))
 	if rig.prop: rig.prop.visible = st in [S.ATTACK, S.SCENE] and _prop_shown()
+
+## Mouths open to shout into a heavy blow, and when one lands
+func _voice(dt: float) -> void:
+	var j := 0.0
+	match st:
+		S.ATTACK, S.EXEC:
+			for h in mv.get("hits", []):
+				if h[4] != "light" or mv.has("back"): j = maxf(j, smoothstep(h[0] - 0.12, h[0], t) * (1.0 - smoothstep(h[1], h[1] + 0.25, t)) * (1.0 if mv.get("type", "normal") != "normal" else 0.7))
+			if mv.has("surge"): j = 1.0 - smoothstep(mv.surge + 0.1, mv.surge + 0.6, t)
+		S.REACT, S.HELD: if react.begins_with("hit") or react in ["launch", "knock", "hooked", "grabbed", "broken"]: j = 0.9 * (1.0 - smoothstep(0.05, 0.5, t))
+		S.DEAD: j = 0.45
+	rig.jaw = lerpf(rig.jaw, j, 1.0 - exp(-22.0 * dt))
 
 ## The flask is in the left hand only while a move says so
 func _prop_shown() -> bool:
@@ -967,28 +1014,33 @@ func _locomotion(dt: float) -> void:
 	var run := maxf(_sw, 0.42 * w * clampf(_lv.y / maxf(sp, 0.01), 0, 1) * (1.0 - g))
 	for i in Rig.N: _goal[i] = lerpf(lerpf(_stance[i], _guard[i], g), _sprint[i], run)
 	var s: float = rig.s
-	var stride := minf(0.20 + sp * 0.072, 0.60)
+	# the feet follow a recorded walk that turns into a recorded run; one cycle covers exactly the ground a planted foot passes over
+	var jog := smoothstep(2.2, 4.6, sp); var stride := minf(0.24 + sp * 0.066, 0.66)
+	var back := -1.0 if _lv.y < -0.35 * sp else 1.0
 	var old := _phase
-	_phase += dt * PI * sp / (2.0 * stride * s) * 0.86
-	if sp > 0.6 and int(old / PI) != int(_phase / PI): game.sfx.play("step%d" % randi_range(1, 3), position, randf_range(0.9, 1.1) * d.voice)
-	var dir := _lv / maxf(sp, 0.01)
-	var lift := 0.05 + 0.045 * sp * (0.6 + 0.4 * absf(dir.y))
+	_phase += dt * TAU * sp / (2.0 * stride * s / lerpf(0.60, 0.40, jog)) * back
+	if sp > 0.6 and floori(old / PI) != floori(_phase / PI): game.sfx.play("step%d" % randi_range(1, 3), position, randf_range(0.9, 1.1) * d.voice)
+	var dir := _lv / maxf(sp, 0.01); var along := absf(dir.y)
+	var G := func(k: String, ph := 0.0) -> float: return lerpf(Motion.gait("walk", k, _phase + ph), Motion.gait("jog", k, _phase + ph), jog)
 	for side in 2:
-		var ph := _phase + (0.0 if side == 0 else PI)
-		var c := cos(ph); var l := maxf(0.0, -sin(ph))
-		var o := Rig.LFX if side == 0 else Rig.RFX
+		var k := "l" if side == 0 else "r"; var o := Rig.LFX if side == 0 else Rig.RFX
 		var bx: float = (0.11 if side == 0 else -0.11) * d.radius / 0.36
-		_goal[o] = lerpf(_goal[o], bx + dir.x * stride * c * 0.8, w)
-		_goal[o + 1] = lerpf(_goal[o + 1], dir.y * stride * c + (0.10 if side == 0 else -0.10) * (1.0 - _sw), w)
-		_goal[o + 2] = lift * l * w
+		var fz: float = G.call(k + "fz"); var up: float = G.call(k + "fl")
+		_goal[o] = lerpf(_goal[o], bx * lerpf(1.5, 0.8, along) + dir.x * stride * fz * 0.62, w)
+		_goal[o + 1] = lerpf(_goal[o + 1], along * stride * (fz - 0.18 * jog * back) + (0.13 if side == 0 else -0.13) * (1.0 - _sw) * (1.0 - 0.7 * along), w)
+		_goal[o + 2] = w * up * lerpf(1.7, 1.15 + 0.6 * _sw, jog) * lerpf(1.2, 1.0, along)
+		_goal[Rig.LFP if side == 0 else Rig.RFP] = w * along * G.call(k + "fp") * (0.8 if back > 0.0 else 0.35)
 		_goal[o + 3] = lerpf(_goal[o + 3], (_goal[o + 3] * 0.45) * (1.0 - _sw) + dir.x * 20.0 * dir.y, w)
-	var bob := sin(_phase * 2.0 + 0.6)
-	_goal[Rig.HY] += w * (-0.035 + 0.026 * bob)
-	_goal[Rig.HPIT] += dir.y * minf(sp, 5.0) * 2.0 * w
-	_goal[Rig.CPIT] += dir.y * minf(sp, 5.0) * 2.4 * w
-	_goal[Rig.HROL] += -dir.x * minf(sp, 4.0) * 1.6 * w
-	_goal[Rig.HYAW] += w * 7.0 * cos(_phase); _goal[Rig.CYAW] -= w * 5.0 * cos(_phase)
-	_goal[Rig.RH] += w * 0.018 * bob; _goal[Rig.LAZ] += w * 12.0 * cos(_phase) * (1.0 - _goal[Rig.L2H])
+	_goal[Rig.HX] += w * G.call("hx") * (1.0 - _sw * 0.5) * 1.3
+	_goal[Rig.HY] += w * (-0.045 + 1.15 * G.call("hy"))
+	_goal[Rig.HPIT] += dir.y * minf(sp, 5.0) * 2.0 * w + w * G.call("hpit")
+	_goal[Rig.CPIT] += dir.y * minf(sp, 5.0) * 2.6 * w + w * G.call("cpit") * 1.4
+	_goal[Rig.HROL] += -dir.x * minf(sp, 4.0) * 1.6 * w + w * G.call("hrol") * 1.5; _goal[Rig.CROL] += w * G.call("crol") * 1.4
+	_goal[Rig.HYAW] += w * along * 1.25 * G.call("hyaw"); _goal[Rig.CYAW] += w * along * 1.0 * G.call("cyaw")
+	# the free arm swings against the leg, the armed one a little
+	var free := 1.0 - _goal[Rig.L2H]; var sw_l: float = G.call("lsw") * lerpf(1.3, 2.4, jog) * w * along * free; var sw_r: float = G.call("rsw") * lerpf(0.5, 1.1, jog) * w * along
+	_swing_hand(Rig.LAZ, sw_l); _swing_hand(Rig.RAZ, sw_r)
+	_goal[Rig.LH] += absf(sw_l) * 0.35; _goal[Rig.BEL] += w * 26.0 * G.call("hy") * 4.0
 	var br := sin(_idle * 2.1) * (1.0 - w)
 	_goal[Rig.HY] += br * 0.007; _goal[Rig.CPIT] += br * 1.1; _goal[Rig.RH] += br * 0.008; _goal[Rig.LH] += br * 0.010; _goal[Rig.BEL] += br * 1.5
 	# at rest: weight rolls between the feet and the blade never stops drifting
@@ -1001,6 +1053,11 @@ func _locomotion(dt: float) -> void:
 			_goal[Rig.HX] += (sin(u) * 0.09 + sin(u * 2.3 + 1.0) * 0.03) * v; _goal[Rig.HZ] += sin(u * 0.7 + 2.0) * 0.06 * v; _goal[Rig.HY] -= (0.5 + 0.5 * sin(u * 2.0)) * 0.05 * v
 			_goal[Rig.HROL] += sin(u + 0.4) * 6.0 * v; _goal[Rig.CROL] += sin(u + 1.3) * 11.0 * v; _goal[Rig.CPIT] += cos(u * 0.7) * 7.0 * v; _goal[Rig.CYAW] += sin(u * 0.6) * 9.0 * v; _goal[Rig.LOOK] *= 0.75 + 0.25 * sin(u)
 			_goal[Rig.HX] += w * sin(_phase * 0.5) * 0.10; _goal[Rig.TILT] += w * sin(_phase * 0.5 + 0.5) * 7.0
+		"lurch": # drags a weight along: every step falls onto the leg and hauls itself up again
+			_goal[Rig.HX] += w * 0.06 * sin(_phase); _goal[Rig.HY] -= w * 0.05 * absf(sin(_phase)); _goal[Rig.CROL] += w * 8.0 * sin(_phase + 0.5); _goal[Rig.CPIT] += w * 6.0 * absf(cos(_phase)) + 3.0 * sin(_idle * 1.3) * (1.0 - w); _goal[Rig.HY] -= 0.02 * (1.0 + sin(_idle * 1.3)) * (1.0 - w)
+		"sway": # weaves like a snake that has seen something
+			var u := _idle * 1.9; var v := (1.0 - 0.7 * g) * (1.0 - 0.6 * w)
+			_goal[Rig.HX] += sin(u) * 0.075 * v; _goal[Rig.HROL] -= sin(u + 0.3) * 6.0 * v; _goal[Rig.CROL] += sin(u + 0.9) * 10.0 * v; _goal[Rig.CYAW] += sin(u + 1.4) * 7.0 * v; _goal[Rig.HY] -= 0.03 * absf(cos(u)) * v; _goal[Rig.LH] += sin(u + 2.0) * 0.06 * v; _goal[Rig.LAZ] += cos(u) * 9.0 * v
 		"puppet": # held up by strings: hangs still, then a string twitches and a part snaps to a new place
 			var k := floori(_idle * 1.7); var v := 1.0 - 0.6 * g; var r := func(i: int) -> float: return (absi(hash(k * 13 + i)) % 1000) / 500.0 - 1.0
 			_goal[Rig.CROL] += r.call(1) * 9.0 * v; _goal[Rig.CYAW] += r.call(2) * 9.0 * v; _goal[Rig.HX] += r.call(3) * 0.05 * v; _goal[Rig.HY] -= absf(r.call(4)) * 0.07 * v; _goal[Rig.CPIT] += r.call(5) * 7.0 * v; _goal[Rig.LH] += r.call(6) * 0.13 * v; _goal[Rig.LAZ] += r.call(7) * 16.0 * v; _goal[Rig.HROL] += r.call(8) * 5.0 * v
@@ -1008,6 +1065,12 @@ func _locomotion(dt: float) -> void:
 	if rig.chain: _goal[Rig.BEL] += _idle * 430.0 * (1.0 - g); _goal[Rig.BEL] = fposmod(_goal[Rig.BEL], 360.0) # the sickle never stops turning
 	# lean into starts, stops and turns
 	_goal[Rig.HPIT] += clampf(_acc.y * 0.55, -12, 12); _goal[Rig.CPIT] += clampf(_acc.y * 0.5, -12, 12); _goal[Rig.HROL] -= clampf(_acc.x * 0.5, -12, 12); _goal[Rig.CROL] -= clampf(_acc.x * 0.4, -10, 10)
+
+## Carries a hand forwards (+) or back by so many metres, whatever way its arm is pointing
+func _swing_hand(az: int, m: float) -> void:
+	var a := deg_to_rad(_goal[az]); var p := Vector2(sin(a), cos(a)) * _goal[az + 1]; p.y += m
+	var r := p.length(); if r < 0.12: return
+	_goal[az] += rad_to_deg(wrapf(atan2(p.x, p.y) - a, -PI, PI)); _goal[az + 1] = clampf(r, 0.2, 0.62)
 
 ## The shared dodge and jump poses are written for a blade
 func _fit_pose() -> void:
@@ -1023,21 +1086,52 @@ func _dodge_pose() -> void:
 	_goal[Rig.LFZ] = 0.22 + lz * 0.34 * a; _goal[Rig.RFZ] = -0.24 - lz * 0.18 * a
 	_goal[Rig.LFL] = 0.16 * maxf(0, sin(k * PI * 1.6)); _goal[Rig.RFL] = 0.18 * maxf(0, sin(k * PI * 1.6 - 1.4))
 	_goal[Rig.RAZ] = _stance[Rig.RAZ] - 40 * a; _goal[Rig.BAZ] = _stance[Rig.BAZ] - 70 * a; _goal[Rig.LAZ] = 75 * a + 22; _goal[Rig.LR] = 0.36 + 0.2 * a; _goal[Rig.L2H] = 0.0; _goal[Rig.LBAZ] = _stance[Rig.LBAZ] + 80 * a
-	var e := smoothstep(0.0, 0.92, k)
-	if lz < -0.6: # away: backflip, or a heavy hop in armour
-		if d.nimble: _goal[Rig.FLIP] = -360.0 * e; _goal[Rig.AIR] = 0.55 * a; _goal[Rig.LFL] = 0.4 * a; _goal[Rig.RFL] = 0.5 * a; _goal[Rig.HPIT] = 0; _goal[Rig.CPIT] = -14 * a
-		else: _goal[Rig.AIR] = 0.22 * a; _goal[Rig.LFL] = 0.25 * a; _goal[Rig.RFL] = 0.12 * a
-	elif absf(lx) > 0.5: # sideways: whirl around the blow
-		_goal[Rig.SPIN] = (360.0 if lx > 0 else -360.0) * e; _goal[Rig.AIR] = (0.16 if d.nimble else 0.05) * a; _goal[Rig.HPIT] = 0; _goal[Rig.HROL] = 0; _goal[Rig.CROL] = 0; _goal[Rig.TILT] = -lx * 24.0 * a; _goal[Rig.LFX] = 0.14; _goal[Rig.RFX] = -0.14
+	var e := smoothstep(0.0, 0.92, k); var way: String = d.get("evade", "whirl")
+	if lz < -0.6: # away: the recorded backflip, or a heavy hop in armour
+		if d.nimble: _recorded("backflip", lerpf(0.36, 0.90, k), 1.55, false, 0.55)
+		else: _goal[Rig.AIR] = 0.22 * a; _goal[Rig.LFL] = 0.30 * a; _goal[Rig.RFL] = 0.12 * a; _goal[Rig.LFZ] = 0.45; _goal[Rig.CPIT] = 26.0 * a; _goal[Rig.HZ] = -0.16 * a; _goal[Rig.LAZ] = 60.0; _goal[Rig.LH] = 1.3
+	elif absf(lx) > 0.5: # sideways
+		match way:
+			"wheel": _recorded("cartwheel", lerpf(0.20, 0.86, k), 1.0, lx < 0.0, 0.8) # hands to the ground and over
+			"shoulder": # sinks under the blow and drives through it, shoulder first
+				_goal[Rig.HY] = -0.10 - 0.30 * a; _goal[Rig.TILT] = -lx * 16.0 * a; _goal[Rig.HROL] = -lx * 20.0 * a; _goal[Rig.CROL] = -lx * 30.0 * a; _goal[Rig.CYAW] = -lx * 50.0 * a; _goal[Rig.HYAW] = -lx * 26.0 * a; _goal[Rig.CPIT] = 28.0 * a
+				_goal[Rig.LFX if lx > 0 else Rig.RFX] = lx * (0.16 + 0.46 * a); _goal[Rig.LFL if lx > 0 else Rig.RFL] = 0.16 * sin(minf(1.0, k * 1.7) * PI); _goal[Rig.RFX if lx > 0 else Rig.LFX] = -lx * (0.14 + 0.34 * a)
+			"reel": # a stumble that happens to miss everything
+				_goal[Rig.HY] = -0.12 - 0.12 * a; _goal[Rig.TILT] = -lx * 34.0 * sin(k * PI * 0.9); _goal[Rig.CROL] = lx * 34.0 * a; _goal[Rig.HROL] = -lx * 14.0 * a; _goal[Rig.CPIT] = -26.0 * a; _goal[Rig.HYAW] = lx * 40.0 * a; _goal[Rig.CYAW] = lx * 70.0 * a; _goal[Rig.LAZ] = 100.0; _goal[Rig.LH] = 1.3 + 0.35 * a; _goal[Rig.LR] = 0.55
+				var far := Rig.RFX if lx > 0 else Rig.LFX; _goal[far] = lx * 0.34 * a - lx * 0.12; _goal[far + 1] = 0.20 * a; _goal[far + 2] = 0.34 * a; _goal[Rig.LFP] = 20.0 * a
+			_: # whirl around the blow, leading leg swept out
+				_goal[Rig.SPIN] = (360.0 if lx > 0 else -360.0) * e; _goal[Rig.AIR] = 0.20 * a; _goal[Rig.HPIT] = 0; _goal[Rig.HROL] = lx * 10.0 * a; _goal[Rig.CROL] = -lx * 14.0 * a; _goal[Rig.TILT] = -lx * 26.0 * a; _goal[Rig.LFX] = 0.14; _goal[Rig.RFX] = -0.14; _goal[Rig.RFZ] = -0.20 - 0.34 * a; _goal[Rig.RFL] = 0.34 * a; _goal[Rig.LFZ] = 0.10; _goal[Rig.LFL] = 0.10 * a; _goal[Rig.RFP] = 30.0 * a
 	else: # forwards: low slide past the guard
-		_goal[Rig.HY] = -0.07 - 0.42 * a; _goal[Rig.LFZ] = 0.22 + 0.5 * a; _goal[Rig.RFZ] = -0.24 - 0.3 * a
+		_goal[Rig.HY] = -0.10 - 0.46 * a; _goal[Rig.HZ] = -0.10 * a; _goal[Rig.LFZ] = 0.22 + 0.52 * a; _goal[Rig.RFZ] = -0.24 - 0.30 * a; _goal[Rig.HYAW] = -40.0 * a; _goal[Rig.CYAW] = -56.0 * a; _goal[Rig.LFP] = -22.0 * a; _goal[Rig.CROL] = 12.0 * a
+
+## A recorded whole-body piece in place of the pose; u through it, hop = how much higher than the person, arms = how far theirs count
+func _recorded(n: String, u: float, hop: float, mirror: bool, arms: float) -> void:
+	var c: Dictionary = Motion.data().clips[n].ch
+	for ch: int in c:
+		var from := ch; var sg := 1.0
+		if mirror:
+			if ch >= Rig.LFX and ch <= Rig.LFY: from = ch + 4
+			elif ch >= Rig.RFX and ch <= Rig.RFY: from = ch - 4
+			elif ch in [Rig.LFP, Rig.RFP]: from = Rig.RFP if ch == Rig.LFP else Rig.LFP
+			elif ch in [Rig.LAZ, Rig.LR, Rig.LH]: from = ch - Rig.LAZ + Rig.RAZ
+			elif ch in [Rig.RAZ, Rig.RR, Rig.RH]: from = ch - Rig.RAZ + Rig.LAZ
+			if ch in [Rig.HX, Rig.HYAW, Rig.HROL, Rig.CYAW, Rig.CROL, Rig.TILT, Rig.LFX, Rig.RFX, Rig.LFY, Rig.RFY, Rig.LAZ, Rig.RAZ]: sg = -1.0
+		var v := Motion.clip(n, from, u) * sg
+		if ch in [Rig.RAZ, Rig.RR, Rig.RH, Rig.LAZ, Rig.LR, Rig.LH]: v = lerpf(_goal[ch], v if not ch in [Rig.RAZ, Rig.LAZ] else _goal[ch] + wrapf(v - _goal[ch], -180.0, 180.0), arms)
+		_goal[ch] = v
+	_goal[Rig.AIR] *= hop; _goal[Rig.LOOK] = 0.2
 
 func _jump_pose() -> void:
 	for i in Rig.N: _goal[i] = _stance[i]
 	var up := clampf(vy / JUMP_SPEED, -1, 1); var tuck := 1.0 - absf(up)
 	_goal[Rig.HY] = 0.02; _goal[Rig.LFL] = 0.10 + 0.34 * tuck; _goal[Rig.RFL] = 0.18 + 0.42 * tuck; _goal[Rig.LFZ] = 0.12 + 0.16 * tuck; _goal[Rig.RFZ] = -0.26 + 0.14 * tuck
 	_goal[Rig.CPIT] = 10.0 + 14.0 * tuck; _goal[Rig.RAZ] = -88; _goal[Rig.BAZ] = -130 if d.nimble else -40; _goal[Rig.RR] = 0.5; _goal[Rig.RH] = 1.3; _goal[Rig.LAZ] = 86; _goal[Rig.LR] = 0.52; _goal[Rig.LH] = 1.35 + 0.2 * up; _goal[Rig.L2H] = 0; _goal[Rig.LBAZ] = 120; _goal[Rig.LBEL] = 10
-	if _jump_flip != 0.0: _goal[Rig.FLIP] = 360.0 * _jump_flip * smoothstep(0.10, 0.60, t)
+	if gliding:
+		var q := sin(_idle * 5.0); var u := rig.canopy != null
+		_goal[Rig.HY] = 0.05; _goal[Rig.HPIT] = 12.0; _goal[Rig.CPIT] = 4.0 if u else 20.0; _goal[Rig.LFL] = 0.10 + 0.03 * q; _goal[Rig.RFL] = 0.30; _goal[Rig.LFZ] = -0.10; _goal[Rig.RFZ] = -0.38; _goal[Rig.LFP] = 45.0; _goal[Rig.RFP] = 50.0; _goal[Rig.CROL] = q * 3.0
+		if u: _goal[Rig.LEN] = 1.0; _goal[Rig.RAZ] = -18.0; _goal[Rig.RR] = 0.34; _goal[Rig.RH] = 1.92; _goal[Rig.BAZ] = 0.0; _goal[Rig.BEL] = 84.0; _goal[Rig.LAZ] = 82.0; _goal[Rig.LR] = 0.56; _goal[Rig.LH] = 1.42 + 0.05 * q
+		else: _goal[Rig.RAZ] = -92.0; _goal[Rig.LAZ] = 92.0; _goal[Rig.RR] = 0.60; _goal[Rig.LR] = 0.60; _goal[Rig.RH] = 1.52 + 0.07 * q; _goal[Rig.LH] = 1.52 + 0.07 * q; _goal[Rig.BAZ] = -96.0; _goal[Rig.LBAZ] = 96.0; _goal[Rig.BEL] = 8.0; _goal[Rig.LBEL] = 8.0
+	if _jump_flip != 0.0 and not gliding: _goal[Rig.FLIP] = 360.0 * _jump_flip * smoothstep(0.10, 0.60, t)
 
 func scene_anim(n: String) -> void:
 	react = n; _enter(S.SCENE, 0.25); vel = Vector3.ZERO; guarding = false

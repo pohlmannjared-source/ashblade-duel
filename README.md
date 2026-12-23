@@ -1,8 +1,8 @@
 # Ashblade Duel (prototype)
 
-![Yan Shuang facing Wei Shan in the moonlit arena](docs/duel.png)
+![Lu Yan and Shi Gu beside a grave marker in the moonlit arena](docs/duel.png)
 
-![Character select with all six fighters](docs/select.png)
+![Character select with all nine fighters](docs/select.png)
 
 ## Download and play
 
@@ -67,12 +67,21 @@ Chosen after the fighters. Online, the host chooses. All four have the same flat
 
 To add one: a `tools/<id>.py` model script using `tools/scenery.py`, an entry in `MAPS` in `scripts/arena.gd`, then `tools/build.sh <id>` and `tools/maps.sh card <number>`.
 
+## Bodies and movement
+- `tools/fighter_*.py` dress each fighter (`tools/look.py`, `tailor.py`) over a real body, face and skin from the MakeHuman base assets (`tools/human.py`, `people.py`, `skins.py`)
+- `scripts/motion.gd` works recorded movement into every attack: hips lead the chest, the chest leads the hand, weight drops into each blow. It also plays the recorded walk, run, kicks, backflip, cartwheel and get-up
+- `tools/bake_motion.py` makes `assets/motion/clips.json` from the recordings. The recordings and the MakeHuman assets are not in this folder; they are only needed to rebuild
+
+## Credits
+- Human base mesh, skins and hair: MakeHuman community assets (CC0)
+- The motion data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217
+
 ## Checks (Git Bash, from this folder)
 - `bash tools/maps.sh 1 2 3`: pictures of those stages.
 - `bash tools/check.sh`: do all scripts compile?
 - `-- --input only=depth`: grabs, held heavies and single-press parries. `-- --sim turtle=1 a=0 b=1 s2=.6 rounds=6`: a bot that only sits and parries against the CPU; it should lose nearly every round. `turtle=mash` taps guard without pause and should lose them all
 - Run Godot with `-- --arms who=0`: changing weapon, heavy strings, Power Surge and backstabs
-- `bash tools/table.sh 8 131 .6`: every fighter against every other (rounds, seed, CPU skill), with totals
+- `bash tools/table.sh 6 131 .75 1`, then `2` and `3`: every fighter against every other (rounds, seed, CPU skill, third of the 36 pairings); without the last number it adds up the totals
 - `bash tools/sim.sh "1 .5 .5 10" "2 .5 .5 10"`: CPU vs CPU balance (seed, skill 1, skill 2, rounds)
 - `bash tools/sheet.sh crane:l1,l2,h1:out`: pose sheet of any moves, saved to `shots/out.png`
 - `bash tools/reel.sh "who=crane seq=light,light,heavy out=name"`: filmstrip of real in-game motion
@@ -100,7 +109,10 @@ Each PC runs its own fighter, and whoever is being attacked decides the outcome 
 - **Hei Yan, the Ember Fist** (`EMBER`): bronze gauntlets, short reach, armoured heavies. Landing blows builds heat (orange bar), which cools when idle; at full heat the next heavy attack is one explosive palm. After a grab lands, press light for elbows or heavy for a slam.
 - **Bai He, the Drunken Immortal** (`IMMORTAL`): spear and wine gourd. Several moves sway under high swings. Phantom Edge is a drink: it restores some Qi and strengthens the next four blows, but leaves Bai He open while drinking.
 - **Mo Lian, the Hollow Puppeteer** (`PUPPETEER`): a sickle on a long chain. Longest reach, weaker up close. Phantom Edge is a hook that drags the opponent in; if it is parried, Mo Lian is dragged instead.
+- **Shi Gu, the Grave Warden** (`WARDEN`): a carved coffin swung on its yoke. The slowest fighter, with the heaviest blows. Slams leave grave markers standing (up to three); Phantom Edge rings the temple bell and every marker erupts. Blows are weaker and can be interrupted when the opponent stays close.
+- **Qing Luo, the Jade Viper** (`VIPER`): a sword that loosens into a whip, so strings switch between two ranges. Clean hits fill the venom bar; at full venom the opponent's Qi stops recovering for 4.5 seconds. Blocking or parrying a blow empties it.
+- **Lu Yan, the Paper Crow** (`CROW`): two iron fans. Hold jump to glide, jump again in the air to change direction, heavy to dive. Phantom Edge leaps back and leaves a paper double that takes one hit and bursts. Softest hits in the game, and every flight ends in a short moment open to attack.
 
-Second weapons: Wei Shan **Heron Spear** (long reach), Tie Luo **Tiger Axes** (quick, short), Yan Shuang **Frost Fang** (long blade), Hei Yan **Furnace Hammer** (slow, armoured), Bai He **Willow Sword** (close and quick), Mo Lian **Widow Crescents** (claws for close range). Their models are in `tools/weapons3.py`.
+Second weapons: Wei Shan **Heron Spear** (long reach), Tie Luo **Tiger Axes** (quick, short), Yan Shuang **Frost Fang** (long blade), Hei Yan **Furnace Hammer** (slow, armoured), Bai He **Willow Sword** (close and quick), Mo Lian **Widow Crescents** (claws for close range), Shi Gu **Temple Bell** (reach; its heavy blows wake the graves too), Qing Luo **Fang and Needles** (close, heavies throw needles), Lu Yan **Bladed Umbrella** (opens as a shield that takes a third off the Qi cost of blocking, and glides furthest). Their models are in `tools/weapons3.py` and `tools/weapons4.py`.
 
-`Moves.ROSTER` lists them. In `moves.gd`, a hit's last value can be `"l"` (left blade) or `"b"` (either), and `both = 1` in a key mirrors the right arm onto the left. The last three fighters' moves are in `scripts/masters.gd`, their weapons in `tools/weapons2.py`, and the chain is `scripts/chain_links.gd`. Each model is `tools/fighter_<name>.py`. Balance runs: `tools/sim.sh "seed .6 .6 rounds a b"` with a and b as fighter numbers 0 to 5, or `tools/matrix.sh rounds seed skill "3 0" "3 1"` for several pairings at once.
+`Moves.ROSTER` lists them. In `moves.gd`, a hit's last value can be `"l"` (left blade) or `"b"` (either), and `both = 1` in a key mirrors the right arm onto the left. Hei Yan's, Bai He's and Mo Lian's moves are in `scripts/masters.gd`, those of Shi Gu, Qing Luo and Lu Yan in `scripts/wanderers.gd` (their graves and paper double in `scripts/field.gd`, the whip in `scripts/whip_blade.gd`), their weapons in `tools/weapons2.py`, and the chain is `scripts/chain_links.gd`. Each model is `tools/fighter_<name>.py`. Balance runs: `tools/sim.sh "seed .6 .6 rounds a b"` with a and b as fighter numbers 0 to 8, or `tools/matrix.sh rounds seed skill "3 0" "3 1"` for several pairings at once.

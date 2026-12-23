@@ -312,7 +312,7 @@ func _contact() -> void:
 			var line := "%s/%s " % [p.d.model, m]
 			for gap in ([1.5, 2.2, 3.0] if not w.has("type") else [2.0, 3.5, 5.0]):
 				p._to_move(); o._to_move(); o.hp = o.d.hp; o.invuln = 0.0; p.position = Vector3(0, 0, gap / 2); o.position = Vector3(0, 0, -gap / 2); p.yaw = PI; o.yaw = 0.0; p.air = 0.0; o.air = 0.0; o.vel = Vector3.ZERO; p.vel = Vector3.ZERO; await _wait(0.35)
-				if w.has("aerial"): p.air = 0.9
+				if w.has("aerial") and m.begins_with("a"): p.air = 0.9
 				p._back = false; p.start_move(m); var got := {}
 				while p.st == Fighter.S.ATTACK:
 					for i in w.hits.size(): if p.hit_i.has(i) and not got.has(i): got[i] = p.t
@@ -337,13 +337,17 @@ func _reel() -> void:
 			var a: String = seq[0]
 			if a.begins_with("dodge"):
 				if p.can_act(): p.dodge_dir = {dodgeb = Vector3(0, 0, 1), dodgel = Vector3(-1, 0, 0), dodgef = Vector3(0, 0, -1)}[a]; p._enter(Fighter.S.DODGE, 0.05); seq.pop_front()
+			elif a.begins_with("go:"): var sb := Stroll.new(); sb.way = a.substr(3); p.brain = sb; seq.pop_front()
 			elif a.begins_with("hold:"): var hb := Hold.new(); hb.heavy = true; p.brain = hb; p.start_move(a.substr(5)); seq.pop_front()
 			elif a == "ground": p.do_react("knock"); p.vel = -p.fwd() * 6.0; get_tree().create_timer(0.62).timeout.connect(func(): p.press("dodge")); seq.pop_front()
 			elif a.begins_with("@"): o.do_react(a.substr(1)); o.vel = -o.fwd() * 4.0; seq.pop_front()
 			elif not a in ["light", "heavy", "azure", "crimson", "edge", "surge", "jump", "swap"]: p.start_move(a); seq.pop_front()
 			elif p.st != Fighter.S.JUMP or p.vy < 1.0: p.press(a); seq.pop_front()
 		mid = mid.lerp((p.position + o.position) * 0.5, 0.2) if fr > 0 else (p.position + o.position) * 0.5
-		_rc.position = mid + Vector3(4.6, 1.5, 0.9); _rc.look_at(mid + Vector3(0, 0.95, 0))
+		if _arg("solo", "") != "": # only the one, close up
+			o.visible = false; p._ghost_next = 9.0; mid = p.position
+			_rc.position = mid + Vector3(3.1, 1.3, -1.0); _rc.look_at(mid + Vector3(0, 0.95, 0))
+		else: _rc.position = mid + Vector3(4.6, 1.5, 0.9); _rc.look_at(mid + Vector3(0, 0.95, 0))
 		if fr % step == 0:
 			await RenderingServer.frame_post_draw
 			var im := get_viewport().get_texture().get_image(); im.convert(Image.FORMAT_RGB8); var hh := im.get_height(); var ww := hh * W / H; im = im.get_region(Rect2i((im.get_width() - ww) / 2, 0, ww, hh)); im.resize(W, H, Image.INTERPOLATE_BILINEAR)
@@ -375,9 +379,9 @@ func _select_test() -> void:
 	m._box.get_child(0).grab_focus(); await _tap(KEY_ENTER); await _wait(0.1); var s: SelectScreen = m.select
 	_expect("Duel the CPU opens the select screen", s != null and s.mode == "cpu" and not s.locked[0]); if s == null: get_tree().quit(); return
 	if shoot: await _wait(0.35); _snap("sel_enter"); await _wait(1.6); _snap("sel_1")
-	await _wait(0.4); await _tap(KEY_D); _expect("D moves the cursor", s.cur[0] == 1 and g.f1.d.model == "rakshasa"); await _tap(KEY_RIGHT); _expect("the right arrow does too", s.cur[0] == 2 and g.f1.d.model == "swallow"); for k in 4: await _tap(KEY_RIGHT)
+	await _wait(0.4); await _tap(KEY_D); _expect("D moves the cursor", s.cur[0] == 1 and g.f1.d.model == "rakshasa"); await _tap(KEY_RIGHT); _expect("the right arrow does too", s.cur[0] == 2 and g.f1.d.model == "swallow"); for k in SelectScreen.RND - 2: await _tap(KEY_RIGHT)
 	_expect("random hides the fighter", s.cur[0] == SelectScreen.RND and not g.f1.visible); await _tap(KEY_RIGHT); _expect("and it wraps around", s.cur[0] == 0 and g.f1.visible); for k in SelectScreen.RND - 1: await _tap(KEY_A)
-	_expect("A moves back", s.cur[0] == 2)
+	_expect("A moves back", s.cur[0] == 2); await _tap(KEY_S); _expect("S goes down a row", s.cur[0] == 2 + SelectScreen.COLS); await _tap(KEY_UP); _expect("the up arrow goes back", s.cur[0] == 2)
 	if shoot: await _wait(0.5); _snap("sel_2a"); await _wait(0.3); _snap("sel_2b"); await _wait(1.0); _snap("sel_2c")
 	await _tap(KEY_ENTER); _expect("Enter chooses", s.locked[0] and not s.locked[1] and g.f1.react == "lock"); if shoot: await _wait(0.25); _snap("sel_3")
 	await _tap(KEY_ESCAPE); _expect("Esc takes the choice back", not s.locked[0] and m.select == s); await _tap(KEY_ENTER)
@@ -422,10 +426,11 @@ func _portraits() -> void:
 	for l in [[Vector3(1.1, 1.9, 5.2), Color(1.0, 0.90, 0.78), 6.0], [Vector3(-1.8, 1.6, 4.6), Color(0.55, 0.70, 1.0), 2.4], [Vector3(-1.2, 2.3, 1.8), Color(1.0, 0.55, 0.30), 3.5], [Vector3(1.3, 2.2, 1.8), Color(0.45, 0.65, 1.0), 3.5]]:
 		var o := OmniLight3D.new(); o.position = l[0]; o.light_color = l[1]; o.light_energy = l[2]; o.omni_range = 5.0; o.light_cull_mask = 2; g.add_child(o)
 	for i in Moves.ROSTER.size():
-		g.cast(i, (i + 1) % Moves.ROSTER.size()); g.f2.visible = false; var f: Fighter = g.f1; f.reset(Vector3(0, 0, 3.0), 0.42); f.gaze = Vector3(0.5, 1.6, 9.0); f.scene_anim("lock"); f._snap_to(1.0)
+		if _arg("who", "") != "" and not Moves.ROSTER[i].model in _arg("who", "").split(","): continue
+		g.cast(i, i); g.f2.visible = false; var f: Fighter = g.f1; f.reset(Vector3(0, 0, 3.0), 0.42); f.gaze = Vector3(0.5, 1.6, 9.0); f.scene_anim("lock"); f._snap_to(1.0)
 		for k in 40: f.t = 1.0; f._update_pose(1.0 / 60.0); await get_tree().process_frame
 		var bd := MeshInstance3D.new(); var q := QuadMesh.new(); q.size = Vector2(9, 7); bd.mesh = q; bd.position = Vector3(0, 1.6, 0.4); var m := StandardMaterial3D.new(); m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		var gr := Gradient.new(); var tn: Color = [Color(0.34, 0.07, 0.05), Color(0.36, 0.15, 0.04), Color(0.03, 0.25, 0.27), Color(0.38, 0.12, 0.02), Color(0.06, 0.24, 0.09), Color(0.17, 0.05, 0.30)][i]; gr.colors = PackedColorArray([tn, tn * 0.12]); var gt2 := GradientTexture2D.new(); gt2.gradient = gr; gt2.fill = GradientTexture2D.FILL_RADIAL; gt2.fill_from = Vector2(0.5, 0.42); gt2.fill_to = Vector2(0.72, 0.62); m.albedo_texture = gt2; bd.material_override = m; g.add_child(bd)
+		var gr := Gradient.new(); var tn: Color = [Color(0.34, 0.07, 0.05), Color(0.36, 0.15, 0.04), Color(0.03, 0.25, 0.27), Color(0.38, 0.12, 0.02), Color(0.06, 0.24, 0.09), Color(0.17, 0.05, 0.30), Color(0.05, 0.22, 0.13), Color(0.08, 0.28, 0.04), Color(0.34, 0.05, 0.08)][i]; gr.colors = PackedColorArray([tn, tn * 0.12]); var gt2 := GradientTexture2D.new(); gt2.gradient = gr; gt2.fill = GradientTexture2D.FILL_RADIAL; gt2.fill_from = Vector2(0.5, 0.42); gt2.fill_to = Vector2(0.72, 0.62); m.albedo_texture = gt2; bd.material_override = m; g.add_child(bd)
 		var hd := f.rig.head_w; c.position = Vector3(hd.x + 0.12, hd.y - 0.06, hd.z + 2.0 * maxf(1.0, f.rig.s)); c.look_at(Vector3(hd.x - 0.02, hd.y - 0.10, hd.z))
 		for k in 8: await RenderingServer.frame_post_draw
 		var im := get_viewport().get_texture().get_image(); im.convert(Image.FORMAT_RGB8); var hh := im.get_height(); var ww := int(hh * 0.96); im = im.get_region(Rect2i((im.get_width() - ww) / 2, 0, ww, hh)); im.resize(960, 1000, Image.INTERPOLATE_LANCZOS); im.save_png("res://assets/textures/portrait_%s.png" % f.d.model); bd.queue_free()
@@ -468,6 +473,11 @@ func _go() -> void:
 	var c := Brain.Cpu.new(); c.skill = float(_arg("s1", "0.5")); g.f1.brain = c; g.f2.brain.skill = float(_arg("s2", "0.5"))
 	if _arg("turtle", "") != "": g.f1.brain = Masher.new() if _arg("turtle", "") == "mash" else Turtle.new()
 	if g._dev == "--bench": g.quality = int(_arg("q", "1")); g.arena.set_quality(g.quality); DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED); Engine.max_fps = 0; var w := get_window(); w.borderless = true; w.size = Vector2i(1920, 1080); w.position = Vector2i.ZERO
+## Walks one way: f b l r, or runs: s
+class Stroll extends Brain:
+	var way := "f"
+	func think(f: Fighter, _dt: float) -> Dictionary:
+		var a := f.fwd(); var s := Vector3(a.z, 0, -a.x); return {mv = {f = a, b = -a, l = s, r = -s, s = a, x = Vector3.ZERO}[way], guard = false, sprint = way == "s", heavy = false}
 class Hold extends Brain:
 	var on := false
 	var heavy := false
@@ -501,7 +511,7 @@ func _net_cases(is_host: bool) -> void:
 	while g.phase != "fight": await get_tree().process_frame
 	var me: Fighter = g.f1; var foe: Fighter = g.f2; var br := Brain.Cpu.new(); br.passive = true; me.brain = Hold.new(); foe.brain = Brain.new()
 	var z := g._time as float; var seen := {}
-	var list := [["away", 0.5], ["away_edge", 3.5], ["facing", 6.5], ["facing_edge", 9.5], ["relock", 12.5]] if _arg("cases", "") == "lock" else [["swap", 0.5], ["surge", 3.0], ["surge_cut", 6.0], ["stab", 9.0], ["second", 13.0]] if _arg("cases", "") == "arms" else [["break", 0.5], ["break", 3.5], ["break", 6.5]] if _arg("cases", "") == "break" else [["ground", 0.5], ["ground", 4.0], ["ground", 7.5]] if _arg("cases", "") == "ground" else [["elbows", 0.5], ["slam", 4.5], ["heat", 8.5], ["hook", 11.5], ["hook_parry", 14.5]] if _arg("cases", "") == "new" else [["hit", 0.5], ["parry", 3.0], ["block", 6.0], ["veil", 9.0], ["grab", 12.5], ["delay", 16.0], ["execute", 19.5], ["kill", 25.5]]
+	var list := [["away", 0.5], ["away_edge", 3.5], ["facing", 6.5], ["facing_edge", 9.5], ["relock", 12.5]] if _arg("cases", "") == "lock" else [["swap", 0.5], ["surge", 3.0], ["surge_cut", 6.0], ["stab", 9.0], ["second", 13.0]] if _arg("cases", "") == "arms" else [["plant", 0.5], ["ring", 3.5], ["double", 6.5], ["venom", 9.5]] if _arg("cases", "") == "field" else [["break", 0.5], ["break", 3.5], ["break", 6.5]] if _arg("cases", "") == "break" else [["ground", 0.5], ["ground", 4.0], ["ground", 7.5]] if _arg("cases", "") == "ground" else [["elbows", 0.5], ["slam", 4.5], ["heat", 8.5], ["hook", 11.5], ["hook_parry", 14.5]] if _arg("cases", "") == "new" else [["hit", 0.5], ["parry", 3.0], ["block", 6.0], ["veil", 9.0], ["grab", 12.5], ["delay", 16.0], ["execute", 19.5], ["kill", 25.5]]
 	for c in list:
 		if (c[0] in ["elbows", "slam", "heat"]) != ((foe if is_host else me).d.model == "ember") and _arg("cases", "") == "new": continue
 		while g._time - z < c[1]: await get_tree().process_frame
@@ -518,6 +528,10 @@ func _net_cases(is_host: bool) -> void:
 			if c[0] in ["execute", "kill"]: me._buf = ""; me._begin_exec()
 			elif c[0] in ["grab", "elbows", "slam"]: me.start_move("grab")
 			elif c[0] == "break": me.start_move("l4")
+			elif c[0] == "plant": me.start_move("h1")
+			elif c[0] == "ring": me.edge_cd = 0.0; me.press("edge")
+			elif c[0] == "double": me.edge_cd = 0.0; me.press("edge")
+			elif c[0] == "venom": me.power = 95.0; me.start_move("l1")
 			elif c[0] == "swap": me.swap_cd = 0.0; me.take_up(0); me.press("light"); get_tree().create_timer(0.35).timeout.connect(func(): me.press("swap"))
 			elif c[0].begins_with("surge"): me.essence = 150.0; get_tree().create_timer(0.0 if c[0] == "surge" else 0.12).timeout.connect(func(): me.press("surge"))
 			elif c[0] == "stab": pass
@@ -534,6 +548,12 @@ func _net_cases(is_host: bool) -> void:
 			me.brain.on = is_host and ((c[0] == "break" and (me.brain.on or (me.st == Fighter.S.REACT and foe.threat() < 0.09))) or c[0] in ["block", "grab"] or (c[0] in ["parry", "delay", "hook_parry"] and (me.brain.on or (foe.st == Fighter.S.ATTACK and foe.threat() < 0.10))))
 			if is_host and foe.st == Fighter.S.ATTACK and foe.threat() < 0.10:
 				if c[0] == "veil" and me.st != Fighter.S.VEIL and not seen.has("veil"): seen.veil = 1; me._veil()
+			if _arg("cases", "") == "field":
+				seen["graves %d" % g.field.of(foe if is_host else me).size()] = 1
+				if not g.field.double_of(foe if is_host else me).is_empty(): seen["paper double"] = 1
+				elif seen.has("paper double"): seen["double gone"] = 1
+				if (me if is_host else foe).poison > 0.0: seen["host poisoned"] = 1
+				if c[0] == "double" and is_host and g._time - t0 > 0.5 and not seen.has("cut_it"): seen.cut_it = 1; me.start_move("l1")
 			if c[0] == "surge_cut" and is_host and not seen.has("cut"): seen.cut = 1; me.start_move("h1")
 			if c[0] == "stab" and is_host and not seen.has("az"): seen.az = 1; me.start_move("azure")
 			if c[0] == "stab" and not is_host and not seen.has("veil") and foe.st == Fighter.S.ATTACK and foe.threat() < 0.10: seen.veil = 1; me._veil()

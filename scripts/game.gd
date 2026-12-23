@@ -38,6 +38,7 @@ var _exec: Fighter = null
 var _exec_t := 0.0
 var _exec_side := 1.0
 var _proj: Array[Dictionary] = []
+var field: Field
 var by := {} # damage by move, for balance runs
 var _dev := ""
 var _winner: Fighter
@@ -57,6 +58,7 @@ func _ready() -> void:
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	arena = Arena.new(); add_child(arena)
 	fx = Fx.new(); add_child(fx); sfx = Sfx.new(); add_child(sfx)
+	field = Field.new(); field.game = self; add_child(field)
 	cam = Camera3D.new(); cam.fov = 52; cam.near = 0.08; cam.far = 260; add_child(cam); cam.current = true
 	# soft light that follows the camera and touches only the fighters, so their detail reads from behind
 	_key = DirectionalLight3D.new(); _key.light_cull_mask = 2; _key.light_color = Color(0.93, 0.92, 1.0); _key.light_energy = 1.15; _key.light_specular = 0.5; _key.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY; add_child(_key)
@@ -98,7 +100,7 @@ func warm_up() -> void:
 		for i in Moves.ROSTER.size(): if not _cast_of.has(side * 100 + i): _actor(side, i).visible = false; return
 
 func _title_scene() -> void:
-	arena.show_map(0); phase = "menu"; hud.show_fight = false; training = false; cast(pick, _shown_rival())
+	field.clear(); arena.show_map(0); phase = "menu"; hud.show_fight = false; training = false; cast(pick, _shown_rival())
 	f1.reset(Vector3(-1.05, 0, 3.2), 0.25); f2.reset(Vector3(1.25, 0, 2.6), -0.35); f1.scene_anim("win"); f2.scene_anim("intro"); f1.t = 1.0; f2.t = 1.6
 
 func start_match(m: String, foe := -1) -> void:
@@ -120,7 +122,7 @@ func begin_round() -> void:
 	f1.reset(Vector3(0, 0, 3.4 * _side), PI if _side > 0 else 0.0); f2.reset(Vector3(0, 0, -3.4 * _side), 0.0 if _side > 0 else PI)
 	f1.scene_anim("intro"); f2.scene_anim("intro"); phase = "intro"; _pt = 0.0; hud.show_fight = true; _winner = null
 	for p in _proj: p.n.queue_free()
-	_proj.clear(); _cam_pos = Vector3(2.5 * _side, 1.2, 7.5 * _side); _cam_yaw = PI if _side > 0 else 0.0
+	_proj.clear(); field.clear(); _cam_pos = Vector3(2.5 * _side, 1.2, 7.5 * _side); _cam_yaw = PI if _side > 0 else 0.0
 	hud.banner("TRAINING" if training else "DUEL  %d" % round_n, Color(0.95, 0.9, 0.8), 1.3); sfx.play("gong")
 	if DisplayServer.get_name() != "headless" and _dev == "": Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -160,7 +162,7 @@ func _step(dt: float) -> void:
 		var down := (f1.st == Fighter.S.DEAD or f2.st == Fighter.S.DEAD or f1.airborne_pose() or f2.airborne_pose())
 		if l < mn and l > 0.001 and not down and absf(f1.height() - f2.height()) < 0.5:
 			var p := v / l * (mn - l) * 0.5; f1.position = clamp_pos(f1.position - p); f2.position = clamp_pos(f2.position + p)
-	_projectiles(dt)
+	_projectiles(dt); field.step(dt)
 	match phase:
 		"intro":
 			if _pt > 1.55: phase = "fight"; hud.banner("FIGHT", Color(1, 0.85, 0.5), 0.7); f1._to_move(); f2._to_move()
@@ -194,6 +196,10 @@ func spawn_projectile(f: Fighter, kind: String) -> void:
 		for k in 3:
 			var n := MeshInstance3D.new(); var m := PrismMesh.new(); m.size = Vector3(0.05, 0.34, 0.012); n.mesh = m; n.material_override = Mats.get_mat("crane", "blade"); add_child(n)
 			_proj.append({n = n, p = f.position + Vector3(0, 1.32, 0) + dir * 0.6, dir = dir.rotated(Vector3.UP, (k - 1) * 0.10), v = 17.0, kind = kind, o = f, life = 1.1, r = 0.12, dmg = 24.0, qi = 5.0})
+	elif kind == "needles": # a flick of three, one above the other
+		for k in 3:
+			var n := MeshInstance3D.new(); var m := CylinderMesh.new(); m.top_radius = 0.0; m.bottom_radius = 0.012; m.height = 0.30; m.radial_segments = 6; n.mesh = m; n.material_override = Mats.get_mat("viper", "venom"); add_child(n)
+			_proj.append({n = n, p = f.position + Vector3(0, 1.18 + 0.12 * k, 0) + dir * 0.6, dir = dir.rotated(Vector3.UP, (k - 1) * 0.055), v = 19.0, kind = kind, o = f, life = 0.75, r = 0.10, dmg = 17.0, qi = 4.0})
 	elif kind == "cross":
 		for k in 2: # two crescents, crossed
 			var n := MeshInstance3D.new(); var q := QuadMesh.new(); q.size = Vector2(1.7, 0.42); n.mesh = q; var m := StandardMaterial3D.new(); m.albedo_texture = load("res://assets/textures/fx_glow.png"); m.albedo_color = Color(0.5, 2.6, 2.3, 1); m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD; m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; m.cull_mode = BaseMaterial3D.CULL_DISABLED; n.material_override = m; add_child(n)
@@ -205,7 +211,7 @@ func spawn_projectile(f: Fighter, kind: String) -> void:
 func _projectiles(dt: float) -> void:
 	for i in range(_proj.size() - 1, -1, -1):
 		var p := _proj[i]; p.life -= dt; p.p += p.dir * p.v * dt; var n: MeshInstance3D = p.n; n.position = p.p
-		if p.kind == "knives": n.basis = Basis(p.dir.cross(Vector3.UP), p.dir, Vector3.UP)
+		if p.kind in ["knives", "needles"]: n.basis = Basis(p.dir.cross(Vector3.UP), p.dir, Vector3.UP)
 		elif p.kind == "cross": n.basis = Basis(p.dir.cross(Vector3.UP), Vector3.UP, -p.dir) * Basis(Vector3.BACK, p.roll)
 		else:
 			n.basis = Basis(p.dir.cross(Vector3.UP), Vector3.UP, -p.dir); p.d -= dt
@@ -213,6 +219,8 @@ func _projectiles(dt: float) -> void:
 		var foe: Fighter = p.o.foe; var gone: bool = p.life <= 0.0
 		if Vector2(p.p.x - foe.position.x, p.p.z - foe.position.z).length() < p.r + foe.d.radius and not gone and foe.st != Fighter.S.VEIL:
 			if not (foe.st == Fighter.S.DODGE and foe.t < 0.3): foe.take_hit(p.o, p.dmg, p.qi, "heavy" if p.kind == "wave" else "light", "normal", p.p, true); gone = true
+		var pd := field.double_of(foe)
+		if not gone and not pd.is_empty() and Vector2(p.p.x - pd.p.x, p.p.z - pd.p.z).length() < p.r + 0.36: gone = true; field.burst(pd, p.o)
 		if gone: n.queue_free(); _proj.remove_at(i)
 
 ## The player steers the camera: not locked on, and not sharing the screen

@@ -1,0 +1,22 @@
+"""Who the nine fighters are underneath: build, age and face. See human.shape for the sliders."""
+PEOPLE=dict(
+ crane=dict(gender=.95,age=.56,muscle=.72,weight=.36,prop=.9,height=.62,race=dict(asian=1.0),head__head_diamond=.5,cheek__s_cheek_bones_x=.5,cheek__s_cheek_volume_x=-.5,eyes__s_eye_height2_x=-.35,nose__nose_hump_x=.25,nose__nose_width2_x=-.3,chin__chin_prominent_x=.25,chin__chin_width_x=-.1,eyebrows__eyebrows_angle_x=-.6,mouth__mouth_scale_horiz_x=-.1),
+ rakshasa=dict(gender=1.0,age=.62,muscle=1.0,weight=.86,prop=.6,height=.8,race=dict(asian=.8,african=.2),head__head_square=.7,neck__neck_scale_horiz_x=.6,torso__torso_scale_horiz_x=.9,torso__measure_shoulder_dist_x=1.0,torso__torso_muscle_dorsi_x=1.0,chin__chin_width_x=.4,arms__measure_upperarm_circ_x=1.0,torso__measure_bust_circ_x=.6,legs__measure_thigh_circ_x=.6),
+ swallow=dict(gender=0.0,age=.5,muscle=.72,weight=.36,prop=.95,height=.5,race=dict(asian=1.0),cup=.3,firm=.7,head__head_oval=.5,cheek__s_cheek_bones_x=.35,eyes__s_eye_corner2_x=.35,nose__nose_width3_x=-.2,nose__nose_scale_vert_x=-.1,eyebrows__eyebrows_angle_x=-.4,mouth__mouth_lowerlip_volume_x=.2),
+ ember=dict(gender=1.0,age=.5,muscle=1.0,weight=.42,torso__torso_scale_horiz_x=.35,torso__measure_shoulder_dist_x=.7,torso__torso_muscle_dorsi_x=.8,arms__measure_upperarm_circ_x=.7,neck__neck_scale_horiz_x=.5,torso__measure_bust_circ_x=.35,prop=.8,height=.66,race=dict(asian=.55,african=.45),head__head_square=.5,head__head_scale_vert_x=.1,torso__torso_vshape_x=.6,torso__torso_muscle_pectoral_x=1.0,cheek__s_cheek_bones_x=.4,cheek__s_cheek_volume_x=-.3,nose__nose_flaring_x=.3,chin__chin_width_x=.4,chin__chin_prominent_x=.3,eyebrows__eyebrows_angle_x=-.5),
+ immortal=dict(gender=1.0,age=.94,muscle=.55,weight=.36,prop=.7,height=.5,race=dict(asian=1.0),head__head_oval=.4,cheek__s_cheek_bones_x=.6,cheek__s_cheek_volume_x=-.6,nose__nose_volume_x=.3,mouth__mouth_angles_x=.4,eyes__s_eye_bag_x=.5),
+ puppeteer=dict(gender=.1,age=.5,muscle=.4,weight=.16,prop=1.0,height=.72,race=dict(asian=1.0),cup=.1,head__head_oval=.8,cheek__s_cheek_bones_x=.3,neck__neck_scale_vert_x=.5,nose__nose_width2_x=-.3),
+ warden=dict(gender=1.0,age=.8,muscle=.95,weight=.62,prop=.55,height=.8,race=dict(asian=1.0),head__head_square=.6,cheek__s_cheek_volume_x=-.8,cheek__s_cheek_bones_x=.7,torso__torso_scale_horiz_x=.8,torso__measure_shoulder_dist_x=.8,torso__torso_muscle_dorsi_x=1.0,arms__measure_upperarm_circ_x=.9,neck__neck_scale_horiz_x=.6,legs__measure_thigh_circ_x=.3),
+ viper=dict(gender=.05,age=.5,muscle=.62,weight=.34,prop=1.0,height=.62,race=dict(asian=1.0),cup=.25,firm=.7,head__head_diamond=.6,cheek__s_cheek_bones_x=.6,cheek__s_cheek_volume_x=-.3,eyes__s_eye_corner2_x=.6,eyes__s_eye_height2_x=-.2,nose__nose_width3_x=-.3,eyebrows__eyebrows_angle_x=-.8,chin__chin_width_x=-.3),
+ crow=dict(gender=.75,age=.5,muscle=.5,weight=.28,prop=1.0,height=.66,race=dict(asian=1.0),head__head_oval=.7,cheek__s_cheek_bones_x=.4,neck__neck_scale_vert_x=.3,nose__nose_width2_x=-.3))
+_BARE=('head','jaw','neck','eye','hand','thumba','thumbb','finga','fingb','fingc','fotw','foarm','uparm','uptw','clav','chest','spine')
+SKINS=dict(
+ crane=dict(mix=dict(young_asian_male=.45,middleage_asian_male=.55)),
+ rakshasa=dict(mix=dict(middleage_asian_male=.7,middleage_african_male=.3),relief=8.0),
+ swallow=dict(mix=dict(young_asian_female=1.0),relief=7.0),
+ ember=dict(mix=dict(young_asian_male=.35,young_african_male=.65),relief=7.0,show=_BARE),
+ immortal=dict(mix=dict(old_asian_male=1.0),relief=7.0),
+ puppeteer=dict(mix=dict(young_asian_female=1.0),relief=6.0),
+ warden=dict(mix=dict(old_asian_male=.8,middleage_asian_male=.2),relief=9.0),
+ viper=dict(mix=dict(young_asian_female=1.0),relief=6.5),
+ crow=dict(mix=dict(young_asian_male=.8,middleage_asian_male=.2),relief=6.5))

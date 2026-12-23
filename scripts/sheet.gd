@@ -17,7 +17,7 @@ func _ready() -> void:
 		var pose := PackedFloat32Array(); pose.resize(Rig.N)
 		var m: Dictionary; var c: Dictionary
 		if nm in ["stance", "guard", "sprint_pose"]: m = {dur = 1.0, keys = [[0.0, {}], [1.0, {}]]}; c = Moves.compile(m, Moves.stance_of(d, nm))
-		else: m = d.moves[nm] if d.moves.has(nm) else (d[nm] if d.has(nm) else Moves.REACT[nm]); c = Moves.compile(m, st) if not Moves.REACT.has(nm) else Moves.compile_react(d, nm)
+		else: m = d.moves[nm] if d.moves.has(nm) else (d[nm] if d.has(nm) else Moves.REACT[nm]); c = Moves.live(d, nm, st)
 		var span: float = m.get("dur", m["keys"][-1][0])
 		if m.get("hits", []).size(): span = minf(m.dur, m.hits[-1][1] + 0.18)
 		r.reset_cloth(); var t := 0.0

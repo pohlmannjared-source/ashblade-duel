@@ -3,14 +3,14 @@ class_name Rig extends Node3D
 ## then simulates coat, hair, scarf and cape. Space: root at the feet, +Z forward, +X = the fighter's left.
 ## Angles in degrees, azimuth 0 = straight ahead, + = to the left. Lengths in metres at scale 1.
 
-enum {HX, HY, HZ, HYAW, HPIT, HROL, CYAW, CPIT, CROL, RAZ, RR, RH, BAZ, BEL, LAZ, LR, LH, L2H, LFX, LFZ, LFL, LFY, RFX, RFZ, RFL, RFY, SPIN, LOOK, AIR, FLIP, TILT, LBAZ, LBEL, LEN, ELB, LELB, N}
+enum {HX, HY, HZ, HYAW, HPIT, HROL, CYAW, CPIT, CROL, RAZ, RR, RH, BAZ, BEL, LAZ, LR, LH, L2H, LFX, LFZ, LFL, LFY, RFX, RFZ, RFL, RFY, SPIN, LOOK, AIR, FLIP, TILT, LBAZ, LBEL, LEN, ELB, LELB, LFP, RFP, N}
 const CH := {
 	hx = HX, hy = HY, hz = HZ, hyaw = HYAW, hpit = HPIT, hrol = HROL, # hip offset and rotation
 	cyaw = CYAW, cpit = CPIT, crol = CROL,                            # chest rotation
 	raz = RAZ, rr = RR, rh = RH, baz = BAZ, bel = BEL,                # sword hand (azimuth, radius, height) and blade direction
 	laz = LAZ, lr = LR, lh = LH, l2h = L2H,                           # free hand; l2h = 1 puts it on the hilt
 	lfx = LFX, lfz = LFZ, lfl = LFL, lfy = LFY, rfx = RFX, rfz = RFZ, rfl = RFL, rfy = RFY, # feet: x, z, lift, yaw
-	spin = SPIN, look = LOOK,
+	spin = SPIN, look = LOOK, lfp = LFP, rfp = RFP,                    # foot pitch in degrees (+ = heel up, toes down)
 	lbaz = LBAZ, lbel = LBEL,                                         # direction of the second blade, in the left hand. Bare fists: baz/lbaz roll the forearm (0 = thumb up, 90 / -90 = palm down), bel/lbel bend the wrist back
 	len = LEN,                                                        # chain weapons: metres of chain between the hand and the head
 	elb = ELB, lelb = LELB,                                           # 1 = that elbow points forwards, for elbow strikes
@@ -27,6 +27,8 @@ var weapon2: Node3D         ## the left-hand blade, for fighters who carry two
 var prop: Node3D            ## something held in the left hand now and then
 var fists := false          ## fights bare-handed: both arms strike, no weapon model
 var chain: ChainLinks       ## the weapon hangs on a chain of changing length
+var whip: WhipBlade         ## a blade of many pieces that can be let out. "len" is its length
+var canopy: Node3D          ## an umbrella. "len" is how far it is open, 0..1
 var two := false            ## both hands strike
 var s := 1.0
 var grip_gap := 0.1
@@ -65,7 +67,7 @@ func setup(d: Dictionary, other := {}) -> void:
 	sk = model.find_children("*", "Skeleton3D", true, false)[0]
 	for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		mi.extra_cull_margin = 1.5
-		mi.lod_bias = 1.0; mi.layers = 3
+		mi.lod_bias = 0.55 if d.model == "crow" else 1.0; mi.layers = 3
 	for e: Dictionary in ([d, other] if not other.is_empty() else [d]): kits.append(_kit(e, who))
 	if d.has("prop"): prop = _part(d.prop, who); prop.visible = false
 	equip(0)
@@ -88,19 +90,26 @@ func setup(d: Dictionary, other := {}) -> void:
 		_chains.append({ids = ids, rest = pts, len = len_, parent = _b[c.parent], kind = c.kind, stiff = float(c.stiff), p = pts.duplicate(), q = pts.duplicate()})
 
 func _kit(d: Dictionary, who: String) -> Dictionary:
-	var k := {fists = d.get("fists", false), dual = d.get("dual", false), gap = d.gap, blade = d.blade, a = null, b = null, chain = null, file = d.weapon}
+	var k := {fists = d.get("fists", false), dual = d.get("dual", false), gap = d.gap, blade = d.blade, a = null, b = null, chain = null, whip = null, canopy = null, file = d.weapon}
 	if not k.fists: k.a = _part(d.weapon, who)
-	if k.dual: k.b = k.a.duplicate(); add_child(k.b)
+	if k.dual:
+		if d.has("off"): k.b = _part(d.off, who)
+		else: k.b = k.a.duplicate(); add_child(k.b)
+	if d.get("whip", false): var w := WhipBlade.new(); add_child(w); w.setup(who); k.whip = w
+	if d.get("umbrella", false): k.canopy = _part("canopy", who); k.canopy.reparent(k.a, false); _open(k.canopy, 0.0)
 	if d.get("chain", false): var c := ChainLinks.new(); add_child(c); c.setup(who); k.chain = c
 	return k
 ## Take one weapon in hand and put the other on the back
 func equip(i: int) -> void:
 	held = i; var k: Dictionary = kits[i]
-	weapon = k.a; weapon2 = k.b; fists = k.fists; two = k.dual or k.fists; chain = k.chain; grip_gap = k.gap; blade_from = k.blade[0]; blade_to = k.blade[1]
+	weapon = k.a; weapon2 = k.b; fists = k.fists; two = k.dual or k.fists; chain = k.chain; whip = k.whip; canopy = k.canopy; grip_gap = k.gap; blade_from = k.blade[0]; blade_to = k.blade[1]
 	for o in kits: if o.chain: o.chain.visible = o == k; o.chain.fresh = true
+## Fold or spread the umbrella. Its ribs keep their length, so it gets shorter as it gets wider
+func _open(c: Node3D, o: float) -> void: var r := lerpf(0.050, 0.60, clampf(o, 0.0, 1.0)); c.transform = Transform3D(Basis.from_scale(Vector3(r, sqrt(0.66 * 0.66 - r * r), r)), Vector3(0, 0.80, 0))
 ## Where the hilt sits on the back (x to the left, y up, z behind), which way the weapon points, and how much of it is on show
 const STOWED := {jian = [0.16, 0.20, -0.17, -0.46, -0.88], qiang = [0.02, -0.18, -0.21, -0.40, 0.92], dao = [0.24, 0.26, -0.24, -0.50, -0.86], axe = [0.24, -0.10, -0.24, -0.62, 0.78], yan = [0.20, 0.14, -0.17, -0.60, -0.80], changdao = [0.24, 0.30, -0.19, -0.52, -0.85],
-	hammer = [0.16, -0.26, -0.22, -0.42, 0.90], spear = [0.10, -0.24, -0.22, -0.40, 0.92], willow = [0.18, 0.18, -0.20, -0.52, -0.85], kama = [0.06, -0.02, -0.18, -0.55, 0.83], crescent = [0.15, 0.10, -0.18, -0.62, -0.78]}
+	hammer = [0.16, -0.26, -0.22, -0.42, 0.90], spear = [0.10, -0.24, -0.22, -0.40, 0.92], willow = [0.18, 0.18, -0.20, -0.52, -0.85], kama = [0.06, -0.02, -0.18, -0.55, 0.83], crescent = [0.15, 0.10, -0.18, -0.62, -0.78],
+	coffin = [0.0, 0.40, -0.40, 0.10, -0.99], bell = [-0.14, -0.42, -0.30, 0.62, 0.78], hilt = [0.17, 0.18, -0.19, -0.52, -0.85], sting = [0.13, -0.12, -0.17, -0.80, -0.60], fan = [0.13, -0.10, -0.24, -0.35, 0.94], parasol = [0.20, -0.22, -0.27, -0.52, 0.85]}
 func _stow(chest: Vector3, cb: Basis, spin: Basis) -> void:
 	for i in kits.size():
 		if i == held or kits[i].a == null: continue
@@ -111,6 +120,8 @@ func _stow(chest: Vector3, cb: Basis, spin: Basis) -> void:
 			var m := 1.0 if side == 0 else -1.0
 			var y := (cb * Vector3(w[3] * m, w[4], 0.0)).normalized(); var z := cb * Vector3.BACK * -1.0; var x := y.cross(z).normalized()
 			n.transform = Transform3D(spin * Basis(x, y, x.cross(y)), spin * (chest + cb * (Vector3(w[0] * m, w[1], w[2] - 0.03 * side) * s)))
+			if kits[i].whip and side == 0: kits[i].whip.fresh = true; kits[i].whip.update(sk.global_transform * n.transform, 0.80, 0.0)
+			if kits[i].canopy: _open(kits[i].canopy, 0.0)
 
 func _part(file: String, who: String) -> Node3D:
 	var n: Node3D = load("res://assets/models/%s.glb" % file).instantiate(); add_child(n); Mats.apply(n, who)
@@ -124,6 +135,7 @@ func J(n: String) -> Vector3: return _j[n]
 func reset_cloth() -> void:
 	_fresh = true
 	if chain: chain.fresh = true
+	if whip: whip.fresh = true
 
 static func _frame(x: Vector3, y: Vector3) -> Basis:
 	x = x.normalized()
@@ -156,10 +168,18 @@ func apply_pose(p: PackedFloat32Array, look_at_w: Vector3, dt: float) -> void:
 	# legs decide how low the hips must sit
 	var hb := _euler(p[HYAW], p[HPIT], p[HROL])
 	var hip := Vector3(p[HX], 1.0 + p[HY], p[HZ]) * s
-	var ank := []
+	var ank := []; var heel := [0.0, 0.0]
 	for side in 2:
 		var o := LFX if side == 0 else RFX
-		ank.append(Vector3(p[o], J("foot.L").y / s + p[o + 2], p[o + 1]) * s)
+		var an0 := Vector3(p[o], J("foot.L").y / s + p[o + 2], p[o + 1]) * s
+		# a foot left behind rolls up onto its toes, and the ankle rises with it
+		var fy0 := deg_to_rad(p[o + 3]); var fd := Vector3(sin(fy0), 0, cos(fy0)); var down := 1.0 - smoothstep(0.0, 0.10, p[o + 2])
+		var behind := (hip - an0).dot(fd) / s
+		var pit: float = p[LFP if side == 0 else RFP] + down * 40.0 * smoothstep(0.14, 0.55, behind) + (1.0 - down) * minf(p[o + 2] * 130.0, 48.0)
+		pit = clampf(pit, -35.0, 62.0); heel[side] = deg_to_rad(pit)
+		var tv := (J("toe.L") - J("foot.L")) * (Vector3(1, 1, 1) if side == 0 else Vector3(-1, 1, 1)); tv = Basis(Vector3.UP, fy0) * tv
+		if pit > 0.0: an0 += (tv - Basis(fd.cross(Vector3.DOWN).normalized(), heel[side]) * tv) * down
+		ank.append(an0)
 	var la: float = J("thigh.L").distance_to(J("shin.L"))
 	var lb: float = J("shin.L").distance_to(J("foot.L"))
 	for k in 2:
@@ -235,10 +255,13 @@ func apply_pose(p: PackedFloat32Array, look_at_w: Vector3, dt: float) -> void:
 		var pole := fwd
 		_put("thigh." + sfx, spin * _frame(kn - th, pole) * _frame(r1, Vector3.BACK).transposed(), spin * th)
 		_put("shin." + sfx, spin * _frame(an - kn, pole) * _frame(r2, Vector3.BACK).transposed(), spin * kn)
-		var lift := clampf(p[o + 2] * 2.4, 0.0, 0.9)
+		var lift: float = heel[side]
 		var fb := Basis(Vector3.UP, fy) * Basis(Vector3.RIGHT, lift)
 		_put("foot." + sfx, spin * fb, spin * an)
-		_put("toe." + sfx, spin * fb * Basis(Vector3.RIGHT, -lift * 0.4), spin * (an + fb * ((J("toe.L") - J("foot.L")) * m)))
+		_put("toe." + sfx, spin * fb * Basis(Vector3.RIGHT, -maxf(lift, 0.0) * lerpf(0.35, 0.95, 1.0 - smoothstep(0.0, 0.10, p[o + 2]))), spin * (an + fb * ((J("toe.L") - J("foot.L")) * m)))
+	if fists: grips = [lerpf(1.2, 0.05, clampf(p[LBEL] / 45.0, 0.0, 1.0)), lerpf(1.2, 0.05, clampf(p[BEL] / 45.0, 0.0, 1.0))]
+	else: grips = [1.0 if weapon2 or holding or p[L2H] > 0.6 else 0.28, 1.0]
+	_details(inv, look_at_w)
 	# --- write bones (body), then cloth
 	for n: String in _b:
 		var i: int = _b[n]
@@ -251,6 +274,8 @@ func apply_pose(p: PackedFloat32Array, look_at_w: Vector3, dt: float) -> void:
 		if chain: head_at = grip + blade * p[LEN]; head_at.y = maxf(head_at.y, 0.07 - p[AIR]); blade = (head_at - grip).normalized() if p[LEN] > 0.05 else blade
 		weapon.transform = Transform3D(Basis(wx.y, wx.x, -wx.z), spin * head_at)
 		grip_w = gt * (spin * grip); tip = gt * (spin * (head_at + blade * blade_to)); base = gt * (spin * (grip + blade * (p[LEN] * blade_from if chain else blade_from)))
+		if whip: tip = gt * (spin * (grip + blade * p[LEN])); base = gt * (spin * (grip + blade * (p[LEN] * blade_from))); whip.update(gt * weapon.transform, p[LEN], dt)
+		if canopy: _open(canopy, p[LEN])
 		if chain: chain.update(grip_w, gt * (spin * head_at), gt * (spin * lgrip), wind, get_parent_node_3d().global_position.y + 0.02, dt)
 	if holding:
 		var w3 := spin * _frame(blade2, hand_dir2); prop.transform = Transform3D(Basis(w3.y, w3.x, -w3.z), spin * lgrip)
@@ -262,6 +287,35 @@ func apply_pose(p: PackedFloat32Array, look_at_w: Vector3, dt: float) -> void:
 	for i in 2: foot_w[i] = gt * _g[_b["foot.L" if i == 0 else "foot.R"]].origin; knee_w[i] = gt * _g[_b["shin.L" if i == 0 else "shin.R"]].origin
 	chest_w = gt * (spin * (chest + cb * Vector3(0, 0.12 * s, 0))); head_w = gt * (spin * (head + Vector3(0, 0.1 * s, 0)))
 	_cloth(dt)
+
+var jaw := 0.0              ## 0 = mouth closed, 1 = shouting
+var grips := [1.0, 1.0]     ## how tightly the left and right hand are closed: 0 = open palm, 1 = around a hilt, 1.25 = fist
+var _curl := [0.4, 1.0]
+func _turned(n: String) -> Basis: var i: int = _b[n]; return _g[i].basis * _g0[i].basis.inverse()
+func _child(n: String, par: String, own: Basis) -> void:
+	var i: int = _b[n]; var p: int = _b[par]; var pd := _turned(par)
+	_g[i] = Transform3D(own * _g0[i].basis, _g[p].origin + pd * (_g0[i].origin - _g0[p].origin))
+## What the pose does not spell out: half-twists in the arms, fingers, eyes and jaw
+func _details(inv: Transform3D, look_w: Vector3) -> void:
+	if not _b.has("uptw.L"): return
+	for side in 2:
+		var x := ".L" if side == 0 else ".R"; var m := Vector3(1, 1, 1) if side == 0 else Vector3(-1, 1, 1)
+		var du := _turned("uparm" + x).orthonormalized(); var dc := _turned("clav" + x).orthonormalized(); var ru := ((J("foarm.L") - J("uparm.L")) * m).normalized()
+		var sw := Basis(Quaternion((dc * ru).normalized(), (du * ru).normalized())) * dc
+		_g[_b["uptw" + x]] = Transform3D(Basis(sw.get_rotation_quaternion().slerp(du.get_rotation_quaternion(), 0.5)) * _g0[_b["uptw" + x]].basis, _g[_b["uparm" + x]].origin)
+		var df := _turned("foarm" + x).orthonormalized(); var dh := _turned("hand" + x).orthonormalized(); var rf := ((J("hand.L") - J("foarm.L")) * m).normalized()
+		var tw := Basis(Quaternion((dh * rf).normalized(), (df * rf).normalized())) * dh
+		_child("fotw" + x, "foarm" + x, Basis(df.get_rotation_quaternion().slerp(tw.get_rotation_quaternion(), 0.62)))
+		_curl[side] = lerpf(_curl[side], grips[side], 0.25); var g: float = _curl[side]
+		var ax := Vector3(0, 0, -1) if side == 0 else Vector3(0, 0, 1); var al := DL * m
+		var a := Basis(ax, deg_to_rad(lerpf(6.0, 58.0, g))); var b := Basis(ax, deg_to_rad(lerpf(14.0, 72.0, g))); var c := Basis(ax, deg_to_rad(lerpf(10.0, 42.0, g)))
+		_child("finga" + x, "hand" + x, dh * a); _child("fingb" + x, "finga" + x, dh * a * b); _child("fingc" + x, "fingb" + x, dh * a * b * c)
+		var ta := Basis(al.normalized(), deg_to_rad(lerpf(4.0, 34.0, g)) * (-1.0 if side == 0 else 1.0)) * Basis(ax, deg_to_rad(lerpf(0.0, 18.0, g)))
+		_child("thumba" + x, "hand" + x, dh * ta); _child("thumbb" + x, "thumba" + x, dh * ta * Basis(ax, deg_to_rad(lerpf(4.0, 46.0, g))))
+	var hd := _turned("head"); _child("jaw", "head", hd * Basis(Vector3.RIGHT, deg_to_rad(17.0) * jaw))
+	var l := (inv * look_w - _g[_b["eye.L"]].origin); l = (hd.inverse() * l).normalized() if l.length() > 0.2 else Vector3.BACK
+	var e := Basis(Vector3.UP, clampf(atan2(l.x, maxf(l.z, 0.05)), -0.5, 0.5)) * Basis(Vector3.RIGHT, clampf(-asin(clampf(l.y, -1, 1)), -0.3, 0.3))
+	for n in ["eye.L", "eye.R"]: _child(n, "head", hd * e)
 
 func _arm(sfx: String, sg: float, grip: Vector3, blade: Vector3, hold: float, chest: Vector3, cb: Basis, spin: Basis) -> Vector3:
 	var m := Vector3(sg, 1, 1)

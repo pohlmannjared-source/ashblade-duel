@@ -48,7 +48,7 @@ func _draw() -> void:
 		for i in 2:
 			var f := f1 if i == 0 else f2; var fl := i == 1; var x := W * 0.045 if not fl else W * 0.955 - bw - 14
 			_bar(x, 40, bw, 16, f.hp / f.d.hp, Color(0.74, 0.10, 0.08), fl, f.hp_lag / f.d.hp)
-			var low: bool = f.qi < f.d.qi * 0.25; var qc := Color(0.42, 0.72, 0.95) if not low else Color(1.0, 0.62, 0.2).lerp(Color(1, 0.9, 0.6), 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.015))
+			var low: bool = f.qi < f.d.qi * 0.25; var qc := Color(0.40, 0.78, 0.12).lerp(Color(0.16, 0.34, 0.06), 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.01)) if f.poison > 0.0 else Color(0.42, 0.72, 0.95) if not low else Color(1.0, 0.62, 0.2).lerp(Color(1, 0.9, 0.6), 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.015))
 			_bar(x + (0.0 if not fl else bw * 0.28), 64, bw * 0.72, 8, f.qi / f.d.qi, qc, fl)
 			for k in 3: # Power Surge charges
 				var cw := bw * 0.4 / 3.0; var full: bool = f.essence >= (k + 1) * Fighter.SURGE_COST
@@ -63,6 +63,7 @@ func _draw() -> void:
 				var c := Vector2(W * 0.5 + (44 + 22 * k) * (1 if fl else -1), 48); draw_circle(c, 7.5, Color(0, 0, 0, 0.65)); if f.wins > k: draw_circle(c, 5.5, Color(0.95, 0.72, 0.3))
 			match f.d.get("power", ""):
 				"heat": _bar(x + (0.0 if not fl else bw * 0.6), 87, bw * 0.4, 5, f.power / 100.0, Color(0.95, 0.36, 0.08) if f.power < 100.0 else Color(1.0, 0.45, 0.10).lerp(Color(1, 0.95, 0.7), 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.014)), fl)
+				"venom": _bar(x + (0.0 if not fl else bw * 0.6), 87, bw * 0.4, 5, f.power / 100.0, Color(0.42, 0.85, 0.12), fl)
 				"drink":
 					for k in int(Fighter.DRINK_CHARGES): var gc := Vector2((x + 46 + k * 16) if not fl else (x + bw - 30 - k * 16), 98); draw_circle(gc, 6, Color(0, 0, 0, 0.6)); draw_circle(gc, 4.2, f.tint if f.power > k else Color(0.25, 0.25, 0.25))
 			var ec: float = 1.0 - f.edge_cd / 5.0; var ex := x + 22 if not fl else x + bw - 6; draw_circle(Vector2(ex, 98), 8, Color(0, 0, 0, 0.6)); draw_arc(Vector2(ex, 98), 6, -PI / 2, -PI / 2 + TAU * ec, 24, Color(0.9, 0.88, 0.8, 1.0 if ec >= 1.0 else 0.45), 2.5)
