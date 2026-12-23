@@ -39,8 +39,12 @@ const CHAIN_MEMORY := 0.75      ## a combo carries on through a dodge, block or 
 const LUNGE_BONUS := 1.7        ## extra metres an opening attack may travel to reach the opponent
 const JUMP_SPEED := 5.4
 const GRAVITY := 15.0
-const SURGE_TIME := 7.0         ## Power Surge: faster attacks that cut through guards
-const SURGE_SPEED := 1.18
+const HEAVY_RISE := 0.5         ## each further step of a string of heavies costs this much more of the first
+const SURGE_COST := 50.0        ## one charge. Up to ESSENCE_MAX / SURGE_COST of them can be saved
+const ESSENCE_MAX := 150.0
+const SURGE_GUARD := 0.6        ## damage taken while a Power Surge is on its way. Only crimson blows and other surges stop it
+const SWAP_TIME := 9.0          ## until the weapon can be changed again
+const SWAP_CALM := 0.35         ## share of all Qi that comes back when changing outside a combo. Within one it is everything
 const DRINK_CHARGES := 4.0      ## blows strengthened by one drink, and by how much
 const DRINK_BONUS := 1.3
 const SWAY_TOP := 0.5           ## top of the body while ducking under a high swing
@@ -54,6 +58,8 @@ const FREE_ARM := [19.0, 0.5]
 const SWORD := [46.0, 0.82]
 const FEET := [48.0, 1.0]
 const WHOLE := [55.0, 1.0]
+
+const GOLD := Color(1.0, 0.78, 0.28)
 
 var game: Node
 var foe: Fighter
@@ -82,6 +88,10 @@ var guard_gap := 9.0
 var guarding := false
 var _pressed := false          ## the guard button itself, so that a parry needs a new press every time
 var _flow := 0.0
+var locked := true                ## follows the opponent. Unlocked, it faces and strikes where the player points
+var lock_t := 9.0                 ## time since that last changed
+var _aim := Vector3.FORWARD
+var _want := Vector3.ZERO
 var _breaks := 0
 var _hurt_t := 0.0
 var _plain_t := 0.0
@@ -123,7 +133,13 @@ var _nyaw := 0.0
 var _nair := 0.0
 var vy := 0.0
 var essence := 0.0
-var surge_t := 0.0
+var sets: Array = []           ## [main weapon, second weapon], each a complete move list. d is the one in hand
+var slot := 0                  ## the weapon chosen. A skill of the main weapon draws that one for as long as it takes
+var swap_cd := 0.0
+var hstep := 0                 ## how far a string of heavy attacks has got
+var _held := 0
+var _kits: Array[Dictionary] = []
+var _back := false             ## came out of a Veilstep: the next attack is the backstab
 var power := 0.0               ## Hei Yan's heat (0..100) or the charges left from Bai He's gourd
 var _cool := 0.0
 var _chain_t := 0.0
@@ -161,40 +177,58 @@ var _ghost_next := 0.0
 func _mark() -> void: _pt = rig.tip; _pb = rig.base; _pt2 = rig.tip2; _pb2 = rig.base2
 
 func setup(data: Dictionary, g: Node) -> void:
-	d = data; game = g
-	rig = Rig.new(); add_child(rig); rig.setup(d)
-	_stance = Moves.stance_of(d); _guard = Moves.stance_of(d, "guard"); _sprint = Moves.stance_of(d, "sprint_pose")
-	for k in d.moves: _curves[k] = Moves.compile(d.moves[k], _stance)
-	for k in ["show", "lock"]: _curves["@" + k] = Moves.compile(d[k], _stance)
-	for k in Moves.REACT: _curves["@" + k] = Moves.compile_react(d, k)
-	_pose = _stance.duplicate(); _goal = _stance.duplicate(); _prev = _stance.duplicate(); _out = _stance.duplicate()
-	_vel_p = PackedFloat32Array(); _vel_p.resize(Rig.N); _w = _vel_p.duplicate(); _z = _vel_p.duplicate()
-	for i in Rig.N:
-		var g2: Array = BODY
-		if i in [Rig.RAZ, Rig.RR, Rig.RH, Rig.BAZ, Rig.BEL, Rig.L2H, Rig.LBAZ, Rig.LBEL] or (rig.two and i in [Rig.LAZ, Rig.LR, Rig.LH]): g2 = SWORD
-		elif i in [Rig.LAZ, Rig.LR, Rig.LH]: g2 = FREE_ARM
-		elif i >= Rig.LFX and i <= Rig.RFY: g2 = FEET
-		elif i in [Rig.SPIN, Rig.AIR, Rig.FLIP, Rig.TILT, Rig.LOOK, Rig.LEN]: g2 = WHOLE
-		_w[i] = g2[0] * (1.0 if d.nimble or g2 == WHOLE else 0.88); _z[i] = g2[1] * (d.get("loose", 1.0) if g2 == BODY or g2 == FREE_ARM else 1.0)
+	sets = Arms.sets(data); d = sets[0]; game = g
+	rig = Rig.new(); add_child(rig); rig.setup(sets[0], sets[1])
+	for i in 2: _kits.append(_prepare(i))
+	_hold(0)
+	_curves = _kits[0].curves; _pose = _stance.duplicate(); _goal = _stance.duplicate(); _prev = _stance.duplicate(); _out = _stance.duplicate()
+	_vel_p = PackedFloat32Array(); _vel_p.resize(Rig.N)
 	tint = d.tint
+## Curves, stances and stiffness for one of the two weapons
+func _prepare(i: int) -> Dictionary:
+	var e: Dictionary = sets[i]; rig.equip(i); var c := {}; var k0 := {stance = Moves.stance_of(e), guard = Moves.stance_of(e, "guard"), sprint = Moves.stance_of(e, "sprint_pose"), curves = c}
+	for k in e.moves: c[k] = Moves.compile(e.moves[k], k0.stance) if i == 0 or e.own.has(k) else _kits[0].curves[k]
+	for k in ["show", "lock"]: c["@" + k] = Moves.compile(e[k], k0.stance) if i == 0 else _kits[0].curves["@" + k]
+	for k in Moves.REACT: c["@" + k] = Moves.compile_react(e, k)
+	var w := PackedFloat32Array(); w.resize(Rig.N); var z := w.duplicate()
+	for i2 in Rig.N:
+		var g2: Array = BODY
+		if i2 in [Rig.RAZ, Rig.RR, Rig.RH, Rig.BAZ, Rig.BEL, Rig.L2H, Rig.LBAZ, Rig.LBEL] or (rig.two and i2 in [Rig.LAZ, Rig.LR, Rig.LH]): g2 = SWORD
+		elif i2 in [Rig.LAZ, Rig.LR, Rig.LH]: g2 = FREE_ARM
+		elif i2 >= Rig.LFX and i2 <= Rig.RFY: g2 = FEET
+		elif i2 in [Rig.SPIN, Rig.AIR, Rig.FLIP, Rig.TILT, Rig.LOOK, Rig.LEN]: g2 = WHOLE
+		w[i2] = g2[0] * (1.0 if d.nimble or g2 == WHOLE else 0.88); z[i2] = g2[1] * (d.get("loose", 1.0) if g2 == BODY or g2 == FREE_ARM else 1.0)
+	k0.w = w; k0.z = z; return k0
+func _hold(i: int) -> void:
+	_held = i; d = sets[i]; rig.equip(i); var k := _kits[i]; _curves = k.curves; _stance = k.stance; _guard = k.guard; _sprint = k.sprint; _w = k.w; _z = k.z
+## Have this weapon in hand from now on
+func _wield(i: int) -> void:
+	if i == _held: return
+	_hold(i); game.fx.cut_trail(self)
+	if rig.visible and game.phase == "fight": game.fx.flash(rig.grip_w, 0.45, tint, 0.14)
+## The weapon a move is done with
+func _for(n: String) -> int: return slot if sets[slot].own.has(n) else 0
+func take_up(i: int) -> void: slot = i; _wield(i)
 
 func reset(p: Vector3, y: float) -> void:
+	slot = 0; _hold(0); swap_cd = 0.0; hstep = 0; _back = false
 	_rseq = -1; _npos = p; _nyaw = y; _nvel = Vector3.ZERO; _nair = 0.0; clashed = -9.0
 	position = p; yaw = y; hp = d.hp; hp_lag = hp; qi = d.qi; st = S.MOVE; t = 0; vel = Vector3.ZERO; stop = 0; invuln = 0; chain = 0
 	combo = 0; edge_cd = 0; exposed = 0; _breaks = 0; _hurt_t = 0.0; _plain_t = 0.0; _buf = ""; guard_t = 99; guarding = false; rig.visible = true; glow.a = 0; _blend_len = 0; sprinting = false; _dash = false; move = ""; mv = {}
-	air = 0; vy = 0; essence = 0; surge_t = 0; power = 0; _pv = Vector3.ZERO; _snap_pose(); rig.reset_cloth(); _update_pose(0.016)
+	air = 0; vy = 0; essence = 0; power = 0; _pv = Vector3.ZERO; _snap_pose(); rig.reset_cloth(); _update_pose(0.016)
 	_mark()
 
 # --- online: what is sent about this fighter, and how the other PC shows it
 func net_state() -> Array:
-	return [seq, st, t, move if st == S.ATTACK or st == S.EXEC else react, position, yaw, vel, air, vy, hp, qi, essence, surge_t, edge_cd, guarding, sprinting, dodge_dir, _go_d, rig.visible, _jump_flip, chain, holding, power]
+	return [seq, st, t, move if st == S.ATTACK or st == S.EXEC else react, position, yaw, vel, air, vy, hp, qi, essence, slot, edge_cd, guarding, sprinting, dodge_dir, _go_d, rig.visible, _jump_flip, chain, holding, power, locked, swap_cd]
 func net_take(p: Array, take_state: bool, take_res: bool) -> void:
-	if p.size() < 23 or not (p[4] is Vector3) or not (p[4] as Vector3).is_finite(): return
+	if p.size() < 25 or not (p[4] is Vector3) or not (p[4] as Vector3).is_finite(): return
 	if take_res: hp = p[9]; qi = p[10]; essence = p[11]; power = p[22]
 	if not take_state: return
 	if p[1] == S.ATTACK: _npt = p[2]
-	surge_t = p[12]; edge_cd = p[13]; guarding = p[14]; sprinting = p[15]; dodge_dir = p[16]; chain = p[20]; holding = p[21]
+	locked = p[23]; swap_cd = p[24]; slot = 1 if p[12] is int and p[12] == 1 else 0; edge_cd = p[13]; guarding = p[14]; sprinting = p[15]; dodge_dir = p[16]; chain = p[20]; holding = p[21]
 	_npos = p[4]; _nyaw = p[5]; _nvel = p[6]; _nair = p[7]; vy = p[8]
+	if not st in [S.ATTACK, S.EXEC]: _wield(slot)
 	var s2: S = p[1]; var pt: float = p[2]; var nm: String = p[3]
 	if p[18] != rig.visible: # Veilstep: gone, then there
 		rig.visible = p[18]
@@ -205,10 +239,10 @@ func net_take(p: Array, take_state: bool, take_res: bool) -> void:
 			S.ATTACK:
 				if not d.moves.has(nm): return
 				start_move(nm); _go_d = p[17]; holding = p[21]
-				if nm == "surge": game.hud.banner("POWER SURGE", tint, 0.7)
+				if nm == "surge": game.hud.banner("POWER SURGE", GOLD, 0.7)
 			S.EXEC:
 				if not d.moves.has(nm) or not d.moves[nm].has("exec"): return
-				move = nm; mv = d.moves[nm]; hit_i = {}; _enter(S.EXEC, 0.1)
+				_wield(_for(nm)); move = nm; mv = d.moves[nm]; hit_i = {}; _enter(S.EXEC, 0.1)
 			S.REACT, S.HELD, S.DEAD, S.SCENE:
 				if not Moves.REACT.has(nm): return
 				if turns or react != nm or pt < t:
@@ -226,9 +260,9 @@ func _tick_remote(dt: float) -> void:
 	combo_t -= dt; if combo_t <= 0.0: combo = 0
 	if stop > 0.0: stop -= dt; dt *= HITSTOP_FLOW
 	if holding: _held_t += dt
-	t += dt * (HOLD_RATE if holding else 1.0) * (SURGE_SPEED if surge_t > 0.0 and st == S.ATTACK else 1.0)
+	t += dt * (HOLD_RATE if holding else 1.0)
 	if st == S.ATTACK and mv.has("hold") and (_npt < mv.hold or holding): t = minf(t, mv.hold + 0.06) # they may be holding it back: wait until they say
-	surge_t -= dt; edge_cd = maxf(0, edge_cd - dt); glow.a = move_toward(glow.a, 0.0, dt * 3.0)
+	edge_cd = maxf(0, edge_cd - dt); swap_cd = maxf(0, swap_cd - dt); glow.a = move_toward(glow.a, 0.0, dt * 3.0)
 	match st:
 		S.ATTACK: _tick_attack(dt, Vector3.ZERO)
 		S.DODGE: vel = dodge_dir * (DODGE_DIST / DODGE_TIME) * maxf(0.0, 1.9 - 1.8 * clampf(t / DODGE_TIME, 0, 1)) if t < DODGE_TIME else Vector3.ZERO
@@ -261,12 +295,14 @@ func threat() -> float:
 	for i in mv.hits.size():
 		if not hit_i.has(i) and t <= mv.hits[i][1]: return maxf(0.0, mv.hits[i][0] - t)
 	if mv.has("area") and not hit_i.has("area"): return maxf(0.0, mv.area[0] - t)
+	if mv.has("surge") and not hit_i.has("surge"): return maxf(0.0, mv.surge - t)
 	return 99.0
 func threat_reach() -> float:
 	if st != S.ATTACK: return 0.0
 	var go := 0.0
 	if mv.has("go"): go = mv.go[2] * clampf((mv.go[1] - t) / (mv.go[1] - mv.go[0]), 0.0, 1.0)
 	if mv.has("grab"): return go + mv.grab[2]
+	if mv.has("burst"): return go + mv.burst[0] - 0.5
 	return go + mv.get("reach", d.get("reach", d.blade[1])) + 1.1 * rig.s
 func attack_type() -> String: return mv.get("type", "normal") if st == S.ATTACK else ""
 
@@ -276,23 +312,25 @@ func _start_blend(len_: float) -> void:
 	_blend = 0.0; _blend_len = len_; _cont = false
 
 func _enter(s2: S, blend := 0.09) -> void:
+	if s2 != S.ATTACK and s2 != S.EXEC: _wield(slot)
 	st = s2; holding = false; t = 0.0; seq += 1; _start_blend(blend)
 
 func start_move(n: String) -> void:
-	move = n; mv = d.moves[n]; hit_i = {}; _swung = false; _chain_t = CHAIN_MEMORY; holding = false; _held_t = 0.0; _let_go = false; _npt = 0.0
+	_wield(_for(n)); move = n; mv = d.moves[n]; hit_i = {}; _swung = false; _chain_t = CHAIN_MEMORY; holding = false; _held_t = 0.0; _let_go = false; _npt = 0.0
 	_go_d = mv.go[2] if mv.has("go") else 0.0
-	if _go_d > 0.0 and mv.get("type", "") == "" and not mv.has("grab"): # openers reach for a distant opponent instead of cutting air
+	if not locked and not puppet: _aim = _want.normalized() if _want.length() > 0.3 else fwd()
+	if _go_d > 0.0 and to_foe().dot(aim()) > 0.6 and mv.get("type", "") == "" and not mv.has("grab"): # openers reach for a distant opponent instead of cutting air
 		var gap := dist() - (float(d.get("near", 1.12)) + 0.38) * rig.s
 		if gap > _go_d and gap < _go_d + 2.4: _go_d = minf(gap, _go_d + LUNGE_BONUS)
 	if mv.has("aerial"): vy = mv.aerial
 	sprinting = false; _enter(S.ATTACK, 0.07)
 	if mv.has("grab"): game.fx.flash(rig.chest_w + fwd() * 0.35, 0.7, Color(1.0, 0.82, 0.4)); game.sfx.play("dodge", position, 0.75)
 	if mv.get("type", "") != "":
-		game.fx.telegraph(self, mv.type); game.sfx.play(mv.type, position)
+		game.fx.telegraph(self, mv.type); game.sfx.play(mv.type if mv.type != "surge" else "azure", position, 1.0 if mv.type != "surge" else 0.72)
 
 func do_react(n: String, extra := 0.0) -> void:
 	react = n; _enter(S.REACT, 0.04); exposed = extra; guarding = false
-	if not (n.begins_with("parry") or n.begins_with("blockstun") or n == "clash"): chain = 0
+	if not (n.begins_with("parry") or n.begins_with("blockstun") or n == "clash"): chain = 0; hstep = 0
 	else: _chain_t = CHAIN_MEMORY
 
 func _face(dir: Vector3, rate: float, dt: float) -> void:
@@ -316,13 +354,15 @@ func tick(dt: float) -> void:
 	elif st == S.ATTACK and mv.has("hold") and t >= mv.hold and not _let_go:
 		_let_go = true
 		if _held_t > 0.08: _swung = false
-	t += dt * (HOLD_RATE if holding else 1.0) * (SURGE_SPEED if surge_t > 0.0 and st == S.ATTACK else 1.0); surge_t -= dt; _chain_t -= dt
-	if _chain_t <= 0.0 and st != S.ATTACK: chain = 0
-	_buf_t -= dt; invuln -= dt; edge_cd = maxf(0, edge_cd - dt); guard_gap += dt; exposed -= dt; _hurt_t -= dt; _plain_t -= dt
+	t += dt * (HOLD_RATE if holding else 1.0); _chain_t -= dt
+	if _chain_t <= 0.0 and st != S.ATTACK: chain = 0; hstep = 0
+	if _back and st != S.VEIL and not (foe.st == S.REACT and foe.react == "veiled"): _back = false
+	_buf_t -= dt; invuln -= dt; edge_cd = maxf(0, edge_cd - dt); swap_cd = maxf(0, swap_cd - dt); guard_gap += dt; exposed -= dt; _hurt_t -= dt; _plain_t -= dt
 	if _hurt_t <= 0.0: _breaks = 0
 	glow.a = move_toward(glow.a, 0.0, dt * 3.0)
 	if _buf_t <= 0.0: _buf = ""
 	var want: Vector3 = inp.mv
+	_want = want; lock_t += dt
 	if inp.sprint and not _dash_held: _dash = true
 	_dash_held = inp.sprint
 	var g: bool = inp.guard
@@ -341,16 +381,16 @@ func tick(dt: float) -> void:
 			if st == S.GUARD: sp = d.walk * 0.7
 			elif sprinting: sp = d.sprint
 			else:
-				var fc := want.normalized().dot(to_foe())
+				var fc := want.normalized().dot(to_foe()) if locked else 1.0
 				sp = lerpf(d.walk * 1.15, d.run, clampf(fc, 0, 1))
 			target = want.limit_length(1.0) * sp
 			if sprinting: _face(want, 9.0, dt)
-			else: _face(to_foe(), 9.0, dt)
+			else: _turn(want, 9.0, dt)
 			_try_action(want)
 		S.ATTACK: _tick_attack(dt, want)
 		S.REACT:
 			var dur: float = Moves.REACT[react].dur
-			if BREAK_FROM.has(react) and t >= BREAK_FROM[react] and air <= 0.0: _break_out(want, g)
+			if BREAK_FROM.has(react) and t >= BREAK_FROM[react] and air <= 0.0 and not (foe.st == S.ATTACK and foe.mv.has("back")): _break_out(want, g)
 			elif react.begins_with("parry") and t > 0.08 and _buf != "": _try_action(want)
 			elif react == "clash" and t > 0.12 and _buf != "": _try_action(want)
 			elif react.begins_with("blockstun") and _buf != "" and t > (0.05 if _buf == "dodge" else 0.17): _try_action(want)
@@ -358,7 +398,7 @@ func tick(dt: float) -> void:
 				if _buf == "dodge" and t >= ROLL_FROM[0] and t <= ROLL_FROM[1] and air <= 0.0 and qi >= DODGE_COST * 0.5: _ground_roll(want); dur = 9.0
 				elif t >= KNOCK_ACT and (g or _buf != "" or want.length() > 0.3): _to_move()
 			elif rolling():
-				vel = _roll_vel(); _face(to_foe(), 5.0, dt)
+				vel = _roll_vel(); if locked: _face(to_foe(), 5.0, dt)
 				if t >= ROLL_ACT and (g or _buf != "" or want.length() > 0.3): _to_move()
 			if st == S.REACT and t >= dur - (0.0 if react != "broken" else 0.0):
 				if react == "broken": qi = d.qi * 0.55
@@ -366,8 +406,8 @@ func tick(dt: float) -> void:
 		S.DODGE:
 			var k := clampf(t / DODGE_TIME, 0, 1)
 			vel = dodge_dir * (DODGE_DIST / DODGE_TIME) * (1.9 - 1.8 * k)
-			_face(to_foe(), 14.0, dt)
-			if t > 0.21 and _buf in ["light", "heavy", "azure", "crimson", "jump", "execute"]: _try_action(want)
+			if locked: _face(to_foe(), 14.0, dt)
+			if t > 0.21 and _buf in ["light", "heavy", "azure", "crimson", "jump", "execute", "surge", "swap"]: _try_action(want)
 			elif t >= DODGE_TIME: _to_move()
 		S.VEIL:
 			if t > 0.13 and not rig.visible:
@@ -381,7 +421,7 @@ func tick(dt: float) -> void:
 			if t > 0.38 and st == S.VEIL: _to_move()
 		S.EXEC: _tick_exec(dt)
 		S.JUMP:
-			vel = vel.move_toward(want * d.run, dt * 7.0); _face(to_foe(), 8.0, dt)
+			vel = vel.move_toward(want * d.run, dt * 7.0); _turn(want, 8.0, dt)
 			if t > 0.10 and _buf in ["light", "heavy"] and air > 0.35:
 				var n2 := "a1" if _buf == "light" else "a2"
 				_buf = ""; start_move(n2)
@@ -425,10 +465,20 @@ func _break_out(want: Vector3, g: bool) -> void:
 	else: yaw = atan2(to_foe().x, to_foe().z); _enter(S.GUARD, 0.05)
 func _dodge(want: Vector3, can_perfect := true) -> void:
 	qi = maxf(0, qi - DODGE_COST)
-	dodge_dir = want.normalized() if want.length() > 0.3 else -to_foe()
+	dodge_dir = want.normalized() if want.length() > 0.3 else -(to_foe() if locked else fwd())
 	perfect = can_perfect and foe.threat() <= PERFECT_DODGE and dist() < foe.threat_reach() + 0.5
 	_enter(S.DODGE, 0.05); game.sfx.play("dodge", position)
 	if perfect: _perfect_dodge()
+
+## Lock on to the opponent, or let go
+func toggle_lock() -> void:
+	locked = not locked; lock_t = 0.0; _aim = fwd(); game.sfx.play("dodge", position, 1.5 if locked else 1.2)
+## Where this fighter's blows, dodges and shots go
+func aim() -> Vector3: return to_foe() if locked else (fwd() if puppet else _aim)
+## Turn with the stick while unlocked, towards the opponent otherwise. The other PC sends its own fighter's heading.
+func _turn(want: Vector3, rate: float, dt: float) -> void:
+	if locked: _face(to_foe(), rate, dt)
+	elif want.length() > 0.3: _face(want, rate * 1.4, dt); _aim = want.normalized()
 
 ## On the ground and out of reach
 func downed() -> bool: return st == S.REACT and ((react == "knock" and t > 0.25 and t < KNOCK_SAFE) or (rolling() and t < ROLL_SAFE))
@@ -442,6 +492,11 @@ func _ground_roll(want: Vector3) -> void:
 	dodge_dir = left_ * sg; do_react("roll_l" if sg > 0.0 else "roll_r"); _roll_fx()
 func _roll_fx() -> void: game.sfx.play("dodge", position, 0.9); game.fx.dust(position + Vector3(0, 0.04, 0), 0.35)
 
+## Right after a Veilstep, light and heavy both mean the same thing
+func _stab() -> bool:
+	if not _back or dist() > 3.0: return false
+	_back = false; chain = 0; hstep = 0; start_move("stab"); game.hud.banner("BACKSTAB", tint, 0.7); return true
+
 func _to_move() -> void:
 	_enter(S.JUMP if air > 0.05 else S.MOVE, 0.2); _jump_flip = 0.0; move = ""; mv = {}
 
@@ -453,7 +508,8 @@ func _try_action(want: Vector3) -> void:
 			if qi < DODGE_COST * 0.5: return
 			_buf = ""; _dodge(want)
 		"light":
-			_buf = ""
+			_buf = ""; hstep = 0
+			if _stab(): return
 			if sprinting and _dash: _dash = false; chain = 1; start_move(d.sprint_light); return
 			var list: Array = d.light
 			start_move(list[chain % list.size()]); chain = (chain + 1) % list.size() if chain + 1 < list.size() else 0
@@ -461,14 +517,22 @@ func _try_action(want: Vector3) -> void:
 			_buf = ""
 			if foe.st == S.REACT and foe.react == "broken" and dist() < 3.4 and foe.t > 0.12: _begin_exec(); return
 			if d.get("power", "") == "heat" and power >= 100.0: power = 0.0; chain = 0; start_move("burst"); game.hud.banner("EMBER BURST", tint, 0.7); return
-			var h: Dictionary = d.heavy
-			var n: String = h.sprint if sprinting and _dash else (h.neutral if chain == 0 else (h.early if chain <= (2 if d.light.size() > 3 else 1) else h.late))
+			if _stab(): return
+			var h: Dictionary = d.heavy; var str_: Array = h.string; var n: String; var cost := HEAVY_COST
+			if sprinting and _dash: n = h.sprint; hstep = 1
+			elif hstep > 0: # press on: every further blow asks for more
+				cost *= 1.0 + HEAVY_RISE * hstep; n = str_[hstep]
+				if qi < cost: hstep = 0; game.fx.fizzle(self); return
+				hstep = (hstep + 1) % str_.size()
+			elif chain == 0: n = str_[0]; hstep = 1
+			elif chain <= (2 if d.light.size() > 3 else 1): n = h.early; hstep = 2
+			else: n = h.late
 			if sprinting: _dash = false
-			chain = 0; qi = maxf(1.0, qi - HEAVY_COST); start_move(n)
+			chain = 0; qi = maxf(1.0, qi - cost); start_move(n)
 		"azure", "crimson":
 			_buf = ""
 			if qi < d["cost_" + b]: game.fx.fizzle(self); return
-			qi -= d["cost_" + b]; chain = 0; start_move(b)
+			qi -= d["cost_" + b]; chain = 0; hstep = 0; start_move(b)
 		"edge":
 			_buf = ""
 			if edge_cd > 0.0: return
@@ -476,11 +540,23 @@ func _try_action(want: Vector3) -> void:
 		"execute": # beside a broken opponent this executes, otherwise it grabs
 			if foe.st == S.REACT and foe.react == "broken":
 				if dist() < 3.4 and foe.t > 0.12: _buf = ""; _begin_exec()
-			else: _buf = ""; chain = 0; start_move("grab")
+			else: _buf = ""; chain = 0; hstep = 0; start_move("grab")
 		"surge":
 			_buf = ""
-			if essence < 100.0: game.fx.fizzle(self); return
-			essence = 0.0; surge_t = SURGE_TIME; start_move("surge"); game.hud.banner("POWER SURGE", tint, 0.7)
+			if essence < SURGE_COST: game.fx.fizzle(self); return
+			essence -= SURGE_COST; chain = 0; hstep = 0; start_move("surge"); game.hud.banner("POWER SURGE", GOLD, 0.7)
+		"swap":
+			_buf = ""
+			if swap_cd > 0.0: game.fx.fizzle(self); return
+			var combo_ := st == S.ATTACK or ((chain > 0 or hstep > 0) and _chain_t > 0.0)
+			swap_cd = SWAP_TIME; slot = 1 - slot; hstep = 0; stats.swaps = stats.get("swaps", 0) + 1
+			qi = minf(d.qi, qi + d.qi * (1.0 if combo_ else SWAP_CALM))
+			game.sfx.play("veil", position, 1.7); game.fx.flash(rig.chest_w, 1.1, tint); leave_ghost(0.3)
+			if combo_: # the change is an attack of its own, and the string goes on from there
+				var e: Dictionary = sets[slot]; start_move(e.draw); chain = (e.light.find(e.draw) + 1) % e.light.size()
+			else:
+				_wield(slot); _start_blend(0.16)
+				if not can_act(): _to_move()
 		"jump":
 			_buf = ""; vy = JUMP_SPEED; air = 0.01; vel = want.limit_length(1.0) * d.run * 1.05
 			_jump_flip = 1.0 if d.nimble and want.length() > 0.3 else 0.0
@@ -490,13 +566,14 @@ func _try_action(want: Vector3) -> void:
 func _tick_attack(dt: float, want: Vector3) -> void:
 	var first: float = mv.hits[0][0] if mv.hits.size() else 0.2
 	var track: float = mv.get("track", first)
-	if holding: _face(to_foe(), 6.0, dt)
-	elif t < track: _face(to_foe(), 11.0 if t < first * 0.7 else 5.0, dt)
+	if puppet and not locked: pass
+	elif holding: _face(aim(), 6.0, dt)
+	elif t < track: _face(aim(), 11.0 if t < first * 0.7 else 5.0, dt)
 	if not _swung and not holding and t > first - 0.05:
 		_swung = true; game.sfx.play(mv.sfx, position, randf_range(0.93, 1.08) * d.voice)
 	vel = Vector3.ZERO
 	if mv.has("go") and t >= mv.go[0] and t <= mv.go[1]:
-		var sp: float = _go_d / (mv.go[1] - mv.go[0]) * (SURGE_SPEED if surge_t > 0.0 else 1.0) * (HOLD_RATE if holding else 1.0)
+		var sp: float = _go_d / (mv.go[1] - mv.go[0]) * (HOLD_RATE if holding else 1.0)
 		var gap: float = dist() - (float(mv.get("near", d.get("near", 1.12))) + d.radius + foe.d.radius - 0.6)
 		if to_foe().dot(fwd()) > 0.3 and foe.st != S.VEIL: sp = minf(sp, maxf(0.0, gap) / maxf(dt, 0.001))
 		if rig.chain and gap < 0.0 and float(mv.get("near", d.near)) > 2.0: sp = maxf(-3.2, gap * 6.0) # makes room to swing
@@ -506,8 +583,9 @@ func _tick_attack(dt: float, want: Vector3) -> void:
 		foe.be_grabbed(self)
 		if st != S.ATTACK: return
 	if mv.has("surge") and t >= mv.surge and not hit_i.has("surge"):
-		hit_i["surge"] = true; game.fx.ring(position, 3.0, tint); game.fx.dust(position, 0.8); game.fx.flash(rig.chest_w, 2.0, tint); game.sfx.play("quake", position); game.shake(0.35); game.post_pulse(0.6); leave_ghost(0.5)
-		if dist() < 3.0: foe.take_hit(self, 60.0, 14.0, "heavy", "surge", foe.rig.chest_w)
+		var bu: Array = mv.burst; var reach_: bool = to_foe().dot(fwd()) > -0.2 and dist() < bu[0] and foe.height() < 1.3
+		hit_i["surge"] = true; game.fx.ring(position + fwd() * 0.7, bu[0], GOLD); game.fx.flash(rig.tip, 1.6, GOLD); game.fx.dust(position, 0.8); game.fx.flash(rig.chest_w, 2.0, tint); game.sfx.play("quake", position); game.shake(0.35); game.post_pulse(0.6); leave_ghost(0.5)
+		if reach_: foe.take_hit(self, bu[1], bu[2], bu[3], "surge", foe.rig.chest_w)
 	if mv.has("drink") and t >= mv.drink and not hit_i.has("drink"):
 		hit_i["drink"] = true; game.fx.flash(rig.head_w, 0.9, tint); game.sfx.play("veil", position, 1.3)
 		if not puppet: power = DRINK_CHARGES; qi = minf(d.qi, qi + 24.0)
@@ -526,6 +604,8 @@ func _tick_attack(dt: float, want: Vector3) -> void:
 			foe.take_hit(self, mv.area[2], mv.area[3], "knock", mv.get("type", "normal"), foe.position + Vector3(0, 0.5, 0))
 	if puppet: return # its owner decides what comes next
 	if t >= mv.cancel and _buf != "" and air <= 0.0: _try_action(want)
+	elif _buf == "surge" and essence >= SURGE_COST and air <= 0.0 and not mv.has("surge") and t > 0.05 and not _cutting(): _try_action(want)
+	elif _buf == "swap" and swap_cd <= 0.0 and air <= 0.0 and mv.get("type", "") == "" and mv.hits.size() and t > mv.hits[-1][1] + 0.05: _try_action(want) # changing weapons skips the recovery
 	elif t >= mv.cancel and air > 0.3 and _buf == "heavy" and move == "a1": _buf = ""; start_move("a2")
 	elif air <= 0.0 and mv.get("type", "") == "" and t > 0.05 and _open_to_defend(first): # defence interrupts an attack at any point but the blow itself
 		if _buf == "dodge": _try_action(want)
@@ -609,7 +689,7 @@ func be_grabbed(att: Fighter) -> void:
 	game.sfx.play("thud", position, 1.15); game.fx.flash(rig.chest_w, 0.9, Color(1.0, 0.82, 0.4)); game.shake(0.15); game.hud.banner("GRABBED", Color(1.0, 0.82, 0.4), 0.7)
 	att.enter_throw(); game.net.commit(att)
 func enter_throw() -> void:
-	move = "throw"; mv = d.moves.throw; hit_i = {}; holding = false; vel = Vector3.ZERO; _buf = ""; gain(9.0); _enter(S.EXEC, 0.08)
+	_wield(_for("throw")); move = "throw"; mv = d.moves.throw; hit_i = {}; holding = false; vel = Vector3.ZERO; _buf = ""; gain(9.0); _enter(S.EXEC, 0.08)
 	yaw = atan2(foe.position.x - position.x, foe.position.z - position.z)
 ## While being thrown, the victim is swung around by whoever holds them
 func _carried(dt: float) -> bool:
@@ -648,17 +728,18 @@ func _take_hit(att: Fighter, dmg: float, qd: float, kind: String, type: String, 
 		stats.blocks += 1; att.heat_up(4.0); guard_gap = 9.0 # the next press counts, however soon
 		qi -= qd * (1.9 if type == "azure" else 1.0); hp = maxf(1.0, hp - dmg * 0.06)
 		game.sfx.play("clash%d" % randi_range(1, 3), at, randf_range(0.92, 1.1)); game.fx.sparks(at, n, 0.8, Color(1.0, 0.72, 0.35))
-		if att.surge_t > 0.0: qi -= qd * 0.6; hp = maxf(1.0, hp - dmg * 0.22)
 		vel = n * (3.6 if kind == "light" else 6.0)
 		if qi <= 0.0: _break(att); return
 		do_react("hit_heavy" if type == "azure" else ["blockstun", "blockstun_b", "blockstun_c"].pick_random()); guarding = type != "azure"
 		_hitstop(att, 0.05); return
 	# clean hit
 	guard_gap = 9.0; _hurt_t = BREAK_MEMORY
+	if st == S.ATTACK and mv.has("surge") and t < mv.surge + 0.10 and not type in ["crimson", "surge"]: # nothing ordinary stops a surge
+		dmg *= SURGE_GUARD; hp -= dmg; game.fx.sparks(at, n, 0.9, GOLD); game.sfx.play("clash1", at, 0.8); _hitstop(att, 0.04); _after_damage(att, dmg); return
 	if kind == "light" and d.armor and st == S.ATTACK and mv.get("armor", false) and not ranged and not holding:
 		dmg *= 0.75; hp -= dmg; game.fx.sparks(at, n, 0.7, Color(1, 0.6, 0.3)); game.sfx.play("clash1", at, 0.7); _hitstop(att, 0.04); _after_damage(att, dmg); return
 	var mult := 1.0
-	if st == S.REACT and react in ["veiled", "recoil"]: mult = 1.25
+	if (st == S.REACT and react in ["veiled", "recoil"]) or att.mv.has("back"): mult = 1.25
 	mult *= maxf(0.55, 1.0 - 0.06 * att.combo)
 	dmg *= mult; hp -= dmg; qi = maxf(0.0, qi - qd * 0.35); att.qi = minf(att.d.qi, att.qi + qd * 0.55)
 	var heavy := kind != "light"; att.gain(5.0 if not heavy else 9.0); gain(2.0)
@@ -679,10 +760,11 @@ func pull_speed() -> float: return sqrt(32.0 * maxf(0.2, dist() - 1.45))
 func heat_up(a: float) -> void: if d.get("power", "") == "heat": power = minf(100.0, power + a); _cool = 3.5
 
 ## Essence fills by fighting well and pays for a Power Surge
-func gain(a: float) -> void: if surge_t <= 0.0: essence = minf(100.0, essence + a)
+func gain(a: float) -> void: essence = minf(ESSENCE_MAX, essence + a)
 
 func _after_damage(att: Fighter, dmg: float) -> void:
 	att.combo += 1; att.combo_t = 1.4; att.stats.hits += 1; att.stats.dmg += dmg; combo_t = 0.5
+	if game._dev == "--sim": var by: Dictionary = game.by.get_or_add(att.d.name, {}); var key := "%d %s" % [att._held + 1, att.move]; by[key] = by.get(key, 0) + roundi(dmg)
 	if game.training and hp < d.hp * 0.05: hp = d.hp
 	if hp <= 0.0: _die(att)
 
@@ -709,7 +791,7 @@ func _veil() -> void:
 	game.net.begin(foe); _do_veil(); game.net.commit(foe)
 func _do_veil() -> void:
 	stats.veils += 1; gain(30.0); air = 0.0; vy = 0.0; leave_ghost(0.7); game.fx.ink(rig.chest_w, Vector3.UP, 1.0, Color(0.03, 0.04, 0.06)); game.sfx.play("veil", position)
-	rig.visible = false; _enter(S.VEIL, 0.0); chain = 0; qi = minf(d.qi, qi + 25.0); _buf = ""; vel = Vector3.ZERO
+	rig.visible = false; _back = true; _enter(S.VEIL, 0.0); chain = 0; hstep = 0; qi = minf(d.qi, qi + 25.0); _buf = ""; vel = Vector3.ZERO
 	foe.do_react("veiled"); foe.stop = 0.0
 	game.slowmo(0.28, 0.55); game.hud.banner("VEILSTEP", tint, 0.8); game.post_pulse(1.0)
 
@@ -737,7 +819,7 @@ func _ghost_tick(dt: float) -> void:
 		_ghost_next = 0.075; leave_ghost(0.28)
 
 func _begin_exec() -> void:
-	game.net.begin(foe); stats.execs += 1; move = "execute"; mv = d.moves.execute; hit_i = {}; _enter(S.EXEC, 0.1)
+	game.net.begin(foe); stats.execs += 1; _wield(_for("execute")); move = "execute"; mv = d.moves.execute; hit_i = {}; _enter(S.EXEC, 0.1)
 	foe.react = "held"; foe._enter(S.HELD, 0.12); foe.vel = Vector3.ZERO; foe.holding = false
 	yaw = atan2(foe.position.x - position.x, foe.position.z - position.z); foe.yaw = yaw + PI
 	game.start_exec_cam(self); game.hud.banner("EXECUTION", Color(0.95, 0.2, 0.15), 1.2); game.net.commit(foe)
@@ -826,6 +908,7 @@ func _feet(dt: float) -> void:
 func _update_pose(dt: float) -> void:
 	_idle += dt
 	var look := foe.rig.head_w if foe and foe.rig else position + fwd() * 3 + Vector3(0, 1.5, 0)
+	if not locked and st != S.EXEC: look = position + fwd() * 4.0 + Vector3(0, 1.5 * rig.s, 0)
 	if gaze != Vector3.ZERO: look = gaze
 	match st:
 		S.MOVE, S.GUARD: _locomotion(dt)
@@ -865,7 +948,7 @@ func _prop_shown() -> bool:
 
 func _trail_heat() -> Color:
 	var ty: String = mv.get("type", "")
-	if surge_t > 0.0 and ty == "": return tint * 1.6
+	if ty == "surge" or mv.has("back"): return GOLD * 1.5 if ty == "surge" else tint * 1.6
 	if ty == "azure": return Color(0.25, 0.6, 1.0)
 	if ty == "crimson": return Color(1.0, 0.12, 0.05)
 	if power >= 1.0 and d.get("power", "") == "drink": return tint * 1.3

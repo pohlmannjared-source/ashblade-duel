@@ -1,8 +1,8 @@
 class_name Binds extends RefCounted
 ## Player controls, laid out by default like Phantom Blade Zero. Every action has three slots: keyboard/mouse, alternative keyboard/mouse, gamepad.
 ## A slot is "" (empty) or a letter and a code: k = physical key, m = mouse button, b = pad button, a / n = pad axis pushed positive / negative.
-const NAMES := {forward = "Move forward", back = "Move back", left = "Move left", right = "Move right", light = "Light attack", heavy = "Heavy attack", guard = "Guard  (tap late = parry)", dodge = "Dodge  (hold = sprint)", sprint = "Sprint only", jump = "Jump", edge = "Phantom Edge", surge = "Power Surge", execute = "Grab  (a broken foe: execute)", azure = "Special skill 1  (guard + heavy)", crimson = "Special skill 2  (guard + light)", pause = "Pause", dummy = "Training dummy mode", debug = "Attack timings", fullscreen = "Fullscreen"}
-const PRESSES := ["light", "heavy", "dodge", "jump", "azure", "crimson", "edge", "surge", "execute"]
+const NAMES := {forward = "Move forward", back = "Move back", left = "Move left", right = "Move right", light = "Light attack", heavy = "Heavy attack", guard = "Guard  (tap late = parry)", dodge = "Dodge  (hold = sprint)", sprint = "Sprint only", jump = "Jump", edge = "Phantom Edge", surge = "Power Surge  (one gold charge)", swap = "Change weapon", execute = "Grab  (a broken foe: execute)", lock = "Lock on / unlock", azure = "Special skill 1  (guard + heavy)", crimson = "Special skill 2  (guard + light)", pause = "Pause", dummy = "Training dummy mode", debug = "Attack timings", fullscreen = "Fullscreen"}
+const PRESSES := ["light", "heavy", "dodge", "jump", "azure", "crimson", "edge", "surge", "swap", "execute", "lock"]
 const LAYOUT := 2
 const ESC := "k%d" % KEY_ESCAPE
 ## Holding guard turns these attacks into the special skills, whatever they are bound to
@@ -16,7 +16,7 @@ static func defaults() -> Dictionary:
 		light = ["m%d" % MOUSE_BUTTON_LEFT, "k%d" % KEY_J, "b%d" % JOY_BUTTON_X], heavy = ["k%d" % KEY_F, "k%d" % KEY_K, "b%d" % JOY_BUTTON_Y],
 		guard = ["m%d" % MOUSE_BUTTON_RIGHT, "k%d" % KEY_L, "b%d" % JOY_BUTTON_LEFT_SHOULDER], dodge = ["k%d" % KEY_SHIFT, "", "b%d" % JOY_BUTTON_RIGHT_SHOULDER], sprint = ["", "", ""], jump = ["k%d" % KEY_SPACE, "", "b%d" % JOY_BUTTON_A],
 		azure = ["", "", ""], crimson = ["", "", ""], edge = ["k%d" % KEY_CTRL, "", "a%d" % JOY_AXIS_TRIGGER_RIGHT],
-		surge = ["k%d" % KEY_Q, "", "a%d" % JOY_AXIS_TRIGGER_LEFT], execute = ["k%d" % KEY_E, "", "b%d" % JOY_BUTTON_B],
+		surge = ["k%d" % KEY_Q, "", "a%d" % JOY_AXIS_TRIGGER_LEFT], swap = ["k%d" % KEY_TAB, "k%d" % KEY_R, "b%d" % JOY_BUTTON_DPAD_LEFT], execute = ["k%d" % KEY_E, "", "b%d" % JOY_BUTTON_B], lock = ["m%d" % MOUSE_BUTTON_MIDDLE, "k%d" % KEY_T, "b%d" % JOY_BUTTON_RIGHT_STICK],
 		pause = [ESC, "", "b%d" % JOY_BUTTON_START], dummy = ["k%d" % KEY_F2, "", ""], debug = ["k%d" % KEY_F1, "", ""], fullscreen = ["k%d" % KEY_F11, "", ""]}
 
 ## Esc always pauses, so nobody can lock themselves out of the menu
@@ -29,10 +29,12 @@ static func _valid(code: Variant, slot: int) -> bool:
 static func read(c: ConfigFile) -> void:
 	map = defaults()
 	if c.get_value("controls", "layout", 1) != LAYOUT: return # saved before the default layout changed
+	var fresh: PackedStringArray = [] # actions newer than the saved file give way to inputs the player already uses
 	for a: String in map:
-		var v: Variant = c.get_value("controls", a, null)
-		if not v is Array or v.size() != 3: continue
+		var v: Variant = c.get_value("controls", a) if c.has_section_key("controls", a) else null
+		if not v is Array or v.size() != 3: fresh.append(a); continue
 		for i in 3: if not fixed(a, i) and _valid(v[i], i): map[a][i] = v[i]
+	for a in fresh: for i in 3: for b: String in map: if b != a and not b in fresh and map[a][i] != "" and map[a][i] in map[b]: map[a][i] = ""
 static func write(c: ConfigFile) -> void:
 	c.set_value("controls", "layout", LAYOUT)
 	for a: String in map: c.set_value("controls", a, map[a])

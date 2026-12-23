@@ -69,6 +69,7 @@ func open_online() -> void:
 func _online_changed() -> void: if _online and visible and not game.net.on: open_online()
 func foe_changed() -> void: if select != null: select.foe_moved()
 func settle(host_pick: int, my_pick: int) -> void: if select != null: select.settle(host_pick, my_pick)
+func map_changed() -> void: if select != null: select.map_moved()
 func close_for_duel() -> void: close_controls(); _close_select(); visible = false; _paused = false
 func _info(t: String, c: Color) -> Label:
 	var l := Label.new(); l.text = t; l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; l.custom_minimum_size.x = 480; l.add_theme_font_size_override("font_size", 18); l.add_theme_color_override("font_color", c); var sb := StyleBoxFlat.new(); sb.bg_color = Color(0.02, 0.02, 0.03, 0.82); sb.set_content_margin_all(12); l.add_theme_stylebox_override("normal", sb); _box.add_child(l); return l
@@ -109,7 +110,7 @@ func close_controls() -> void:
 	for b in _box.get_children(): if b.text == "Controls": b.grab_focus()
 func _pause_text() -> void:
 	_box.position.y = 304 # below three lines of help
-	_sub.text = "%s move   %s light   %s heavy   %s guard/parry\n%s dodge   %s jump   %s edge   %s surge\n%s skill 1   %s skill 2   %s grab / execute" % [Binds.move_hint(), Binds.hint("light"), Binds.hint("heavy"), Binds.hint("guard"), Binds.hint("dodge"), Binds.hint("jump"), Binds.hint("edge"), Binds.hint("surge"), Binds.hint("azure"), Binds.hint("crimson"), Binds.hint("execute")]
+	_sub.text = "%s move   %s light   %s heavy   %s guard/parry\n%s dodge   %s jump   %s edge   %s surge   %s change weapon\n%s skill 1   %s skill 2   %s grab / execute" % [Binds.move_hint(), Binds.hint("light"), Binds.hint("heavy"), Binds.hint("guard"), Binds.hint("dodge"), Binds.hint("jump"), Binds.hint("edge"), Binds.hint("surge"), Binds.hint("swap"), Binds.hint("azure"), Binds.hint("crimson"), Binds.hint("execute")]
 func _unhandled_input(e: InputEvent) -> void:
 	if controls != null:
 		if e.is_action_pressed("ui_cancel") or Binds.hit(e, "pause"): close_controls(); get_viewport().set_input_as_handled()

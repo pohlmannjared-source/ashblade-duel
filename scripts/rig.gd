@@ -21,6 +21,8 @@ const DL := Vector3(0.72, -0.69, 0.0)
 var sk: Skeleton3D
 var model: Node3D
 var weapon: Node3D
+var kits: Array[Dictionary] = [] ## both weapons; the one not in use hangs on the back
+var held := 0
 var weapon2: Node3D         ## the left-hand blade, for fighters who carry two
 var prop: Node3D            ## something held in the left hand now and then
 var fists := false          ## fights bare-handed: both arms strike, no weapon model
@@ -54,9 +56,8 @@ var _prev_h := {R = Vector3(0, 0, 1), L = Vector3(0, 0, 1)}
 var _wide := 1.0
 var _fresh := true
 
-func setup(d: Dictionary) -> void:
-	var who: String = d.model; var dual: bool = d.get("dual", false)
-	fists = d.get("fists", false); two = dual or fists; grip_gap = d.gap; blade_from = d.blade[0]; blade_to = d.blade[1]
+func setup(d: Dictionary, other := {}) -> void:
+	var who: String = d.model
 	var meta: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/models/%s.json" % who))
 	model = load("res://assets/models/%s.glb" % who).instantiate()
 	add_child(model)
@@ -65,10 +66,9 @@ func setup(d: Dictionary) -> void:
 	for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		mi.extra_cull_margin = 1.5
 		mi.lod_bias = 1.0; mi.layers = 3
-	if not fists: weapon = _part(d.weapon, who)
+	for e: Dictionary in ([d, other] if not other.is_empty() else [d]): kits.append(_kit(e, who))
 	if d.has("prop"): prop = _part(d.prop, who); prop.visible = false
-	if d.get("chain", false): chain = ChainLinks.new(); add_child(chain); chain.setup(who)
-	if dual: weapon2 = weapon.duplicate(); add_child(weapon2)
+	equip(0)
 	for i in sk.get_bone_count():
 		_g0.append(sk.get_bone_global_rest(i)); _loc0.append(sk.get_bone_rest(i)); _par.append(sk.get_bone_parent(i))
 		_b[sk.get_bone_name(i).replace("_L", ".L").replace("_R", ".R") if not sk.get_bone_name(i).contains(".") else sk.get_bone_name(i)] = i
@@ -86,6 +86,31 @@ func setup(d: Dictionary) -> void:
 		var len_: Array[float] = []
 		for i in ids.size(): len_.append(pts[i].distance_to(pts[i + 1]))
 		_chains.append({ids = ids, rest = pts, len = len_, parent = _b[c.parent], kind = c.kind, stiff = float(c.stiff), p = pts.duplicate(), q = pts.duplicate()})
+
+func _kit(d: Dictionary, who: String) -> Dictionary:
+	var k := {fists = d.get("fists", false), dual = d.get("dual", false), gap = d.gap, blade = d.blade, a = null, b = null, chain = null, file = d.weapon}
+	if not k.fists: k.a = _part(d.weapon, who)
+	if k.dual: k.b = k.a.duplicate(); add_child(k.b)
+	if d.get("chain", false): var c := ChainLinks.new(); add_child(c); c.setup(who); k.chain = c
+	return k
+## Take one weapon in hand and put the other on the back
+func equip(i: int) -> void:
+	held = i; var k: Dictionary = kits[i]
+	weapon = k.a; weapon2 = k.b; fists = k.fists; two = k.dual or k.fists; chain = k.chain; grip_gap = k.gap; blade_from = k.blade[0]; blade_to = k.blade[1]
+	for o in kits: if o.chain: o.chain.visible = o == k; o.chain.fresh = true
+## Where the hilt sits on the back (x to the left, y up, z behind), which way the weapon points, and how much of it is on show
+const STOWED := {jian = [0.16, 0.20, -0.17, -0.46, -0.88], qiang = [0.02, -0.18, -0.21, -0.40, 0.92], dao = [0.24, 0.26, -0.24, -0.50, -0.86], axe = [0.24, -0.10, -0.24, -0.62, 0.78], yan = [0.20, 0.14, -0.17, -0.60, -0.80], changdao = [0.24, 0.30, -0.19, -0.52, -0.85],
+	hammer = [0.16, -0.26, -0.22, -0.42, 0.90], spear = [0.10, -0.24, -0.22, -0.40, 0.92], willow = [0.18, 0.18, -0.20, -0.52, -0.85], kama = [0.06, -0.02, -0.18, -0.55, 0.83], crescent = [0.15, 0.10, -0.18, -0.62, -0.78]}
+func _stow(chest: Vector3, cb: Basis, spin: Basis) -> void:
+	for i in kits.size():
+		if i == held or kits[i].a == null: continue
+		var w: Array = STOWED[kits[i].file]
+		for side in 2:
+			var n: Node3D = kits[i].a if side == 0 else kits[i].b
+			if n == null: continue
+			var m := 1.0 if side == 0 else -1.0
+			var y := (cb * Vector3(w[3] * m, w[4], 0.0)).normalized(); var z := cb * Vector3.BACK * -1.0; var x := y.cross(z).normalized()
+			n.transform = Transform3D(spin * Basis(x, y, x.cross(y)), spin * (chest + cb * (Vector3(w[0] * m, w[1], w[2] - 0.03 * side) * s)))
 
 func _part(file: String, who: String) -> Node3D:
 	var n: Node3D = load("res://assets/models/%s.glb" % file).instantiate(); add_child(n); Mats.apply(n, who)
@@ -229,6 +254,7 @@ func apply_pose(p: PackedFloat32Array, look_at_w: Vector3, dt: float) -> void:
 		if chain: chain.update(grip_w, gt * (spin * head_at), gt * (spin * lgrip), wind, get_parent_node_3d().global_position.y + 0.02, dt)
 	if holding:
 		var w3 := spin * _frame(blade2, hand_dir2); prop.transform = Transform3D(Basis(w3.y, w3.x, -w3.z), spin * lgrip)
+	_stow(chest, cb, spin)
 	if weapon2:
 		var w2 := spin * _frame(blade2, hand_dir2)
 		weapon2.transform = Transform3D(Basis(w2.y, w2.x, -w2.z), spin * lgrip)

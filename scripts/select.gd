@@ -1,5 +1,5 @@
 class_name SelectScreen extends Control
-## Fighter select: portrait tiles along the bottom, both choices posing large on either side, then a versus splash.
+## Fighter select: portrait tiles along the bottom, both choices posing large on either side. Then the map, then a versus splash.
 ## Slot 0 is always the player on this PC (left, red). Slot 1 is player 2, the CPU or the online friend (right, blue).
 const RND := 6                      ## the "?" tile. The tiles before it are Moves.ROSTER
 const TILE := Vector2(94, 128)
@@ -15,7 +15,16 @@ var game: Node
 var mode := "cpu"                   ## cpu | training | versus | online
 var cur := [0, 1]                   ## tile under each cursor
 var locked := [false, false]
-var stage := "pick"                 ## pick | locked | vs | done
+var stage := "pick"                 ## pick | locked | map | mapped | vs | done
+const CARD := Vector2(206, 116)
+const CGAP := 14.0
+const MAP_TIME := 0.9
+var mcur := 0                       ## card under the map cursor. Arena.count() = random
+var _mprev := 0
+var _mt := 9.0                      ## time since that moved
+var _mroll := 0.0
+var _mx := 0.0
+var _maps: Array[Texture2D] = []
 var _roll := [0.0, 0.0]             ## the "?" tile spinning before it settles
 var _surprise := false
 var _shown := [-1, -1]
@@ -39,6 +48,7 @@ func _ready() -> void:
 	var s2 := SystemFont.new(); s2.font_names = PackedStringArray(["Bahnschrift", "Segoe UI Semibold", "Arial", "sans-serif"]); _small = s2
 	for d: Dictionary in Moves.ROSTER: _pics.append(load("res://assets/textures/portrait_%s.png" % d.model))
 	cur = [game.pick, game.rival if game.rival >= 0 else RND]
+	for m in Arena.MAPS: _maps.append(load("res://assets/textures/map_%s.png" % m.id))
 	if mode == "online": cur[1] = game.net.foe_hover
 	_build_set(); game.selecting = true; game.hud.show_fight = false
 	for i in 2: _show(i); _cx[i] = _tile_pos(cur[i]).x
@@ -65,6 +75,7 @@ func _slot(p: int) -> int:
 	return 0 if not _busy(0) else 1
 func act(p: int, a: String) -> void:
 	if _t < 0.25: return
+	if stage == "map": _map_act(a); return
 	if stage != "pick":
 		if stage == "vs" and a == "ok" and mode != "online" and _st > 0.6: _st = VS_TIME
 		return
@@ -98,6 +109,39 @@ func _unlock(s: int) -> void:
 func _both() -> void:
 	if mode == "online": game.net.send_set()
 	stage = "locked"; _st = 0.0
+# --- the map: player 1 or the host chooses, the guest watches
+func _open_map() -> void:
+	stage = "map"; _st = 0.0; _mroll = 0.0; mcur = game.map; _mprev = mcur; _mt = 9.0; _mx = _card_pos(mcur).x; _leave_t = 0.0; game.sfx.play("swing_heavy", game.cam.position)
+	if mode == "online":
+		if game.net.host: game.net.set_map(mcur, false)
+		elif game.net.map[0] >= 0: map_moved()
+func _guest() -> bool: return mode == "online" and not game.net.host
+func _map_act(a: String) -> void:
+	if a == "back":
+		if mode == "online":
+			if _leave_t <= 0.0: _leave_t = 2.5; game.sfx.play("ui", game.cam.position)
+			else: game.sfx.play("ui", game.cam.position); game._menu.leave_select()
+		elif _mroll <= 0.0: stage = "pick"; _st = 0.0; _unlock(1); _surprise = false
+		return
+	if _guest() or _mroll > 0.0 or _st < 0.2: return
+	match a:
+		"left", "right": _map_move(posmod(mcur + (1 if a == "right" else -1), Arena.count() + 1))
+		"ok":
+			game.map = mcur
+			if mcur == Arena.count(): _mroll = 0.75
+			else: _map_choose()
+func _map_move(i: int) -> void:
+	if i == mcur: return
+	_mprev = mcur; mcur = i; _mt = 0.0; game.sfx.play("ui", game.cam.position, 1.1)
+	if mode == "online" and game.net.host: game.net.set_map(i, false)
+func _map_choose() -> void:
+	stage = "mapped"; _st = 0.0; game.map_now = mcur; game.sfx.play("parry", game.cam.position, 0.85); game.sfx.play("gong", game.cam.position, 1.2)
+	if mode == "online" and game.net.host: game.net.set_map(mcur, true)
+## Online: the host moved over the maps or settled on one
+func map_moved() -> void:
+	if stage != "map" or game.net.map[0] < 0: return
+	_map_move(game.net.map[0])
+	if game.net.map[1] and mcur < Arena.count(): _map_choose()
 ## Online: what the friend is doing
 func foe_moved() -> void:
 	if stage != "pick": return
@@ -135,7 +179,13 @@ func _process(dt0: float) -> void:
 			elif int(was * 16.0) != int(_roll[s] * 16.0): game.sfx.play("ui", game.cam.position, 1.3)
 		_mat.set_shader_parameter("lock%d" % (s + 1), exp(-_lt[s] * 3.0) + (0.25 if locked[s] else 0.0))
 	if _t > 0.3: game.warm_up() # build the fighters not seen yet, one per frame
-	if stage == "locked" and _st > LOCK_TIME: stage = "vs"; _st = 0.0; game.sfx.play("gong", game.cam.position); game.sfx.play("quake", game.cam.position); game.shake(0.5)
+	_mt += dt; _mx = lerpf(_mx, _card_pos(mcur).x, 1.0 - exp(-22.0 * dt))
+	if _mroll > 0.0:
+		var was: float = _mroll; _mroll -= dt
+		if _mroll <= 0.0: _mroll = 0.0; _map_move(randi() % Arena.count()); _map_choose()
+		elif int(was * 16.0) != int(_mroll * 16.0): game.sfx.play("ui", game.cam.position, 1.3)
+	if stage == "locked" and _st > LOCK_TIME: _open_map()
+	elif stage == "mapped" and _st > MAP_TIME: stage = "vs"; _st = 0.0; game.arena.build(game.map_now); game.sfx.play("gong", game.cam.position); game.sfx.play("quake", game.cam.position); game.shake(0.5)
 	elif stage == "vs" and _st > VS_TIME: stage = "done"; _go()
 	queue_redraw()
 func _go() -> void:
@@ -164,7 +214,7 @@ func _input(e: InputEvent) -> void:
 		elif e.is_action("ui_accept", true) or Binds.code_of(e) in Binds.map.light: a = "ok"
 		elif e.physical_keycode in [KEY_ESCAPE, KEY_BACKSPACE]: a = "back"
 	elif e is InputEventMouse:
-		var hit := _tile_at(e.position)
+		var on_map := stage == "map"; var hit := _card_at(e.position) if on_map else _tile_at(e.position)
 		if e is InputEventMouseMotion: _point(hit)
 		elif e is InputEventMouseButton and e.pressed:
 			if e.button_index == MOUSE_BUTTON_RIGHT: a = "back"
@@ -174,11 +224,51 @@ func _input(e: InputEvent) -> void:
 	get_viewport().set_input_as_handled(); act(p, a) # last, because this can close the screen
 ## The mouse is over a tile
 func _point(i: int) -> void:
+	if stage == "map" and i >= 0 and not _guest() and _mroll <= 0.0: _map_move(i)
 	if i < 0 or stage != "pick" or _t < 0.25: return
 	var s := _slot(0)
 	if not _busy(s): _move(s, i)
 
 # --- drawing
+func _card_pos(i: int) -> Vector2:
+	var w := (Arena.count() + 1) * CARD.x + Arena.count() * CGAP
+	return Vector2(size.x * 0.5 - w * 0.5 + i * (CARD.x + CGAP), size.y - 56.0 - CARD.y)
+func _card_at(p: Vector2) -> int:
+	for i in Arena.count() + 1: if Rect2(_card_pos(i), CARD).has_point(p): return i
+	return -1
+func _scenery(i: int, a: float, slide: float) -> void:
+	var W := size.x; var H := size.y
+	if i == Arena.count(): draw_rect(Rect2(0, 0, W, H), Color(0.05, 0.04, 0.035, a)); _txt(_big, Vector2(0, H * 0.52), "?", 300, Color(GOLD.r, GOLD.g, GOLD.b, a * 0.9), HORIZONTAL_ALIGNMENT_CENTER, W, 14); return
+	var z := 1.06 + 0.02 * sin(_t * 0.25); var s := Vector2(W, W * 9.0 / 16.0) * z
+	if s.y < H * z: s = Vector2(H * 16.0 / 9.0, H) * z
+	draw_texture_rect(_maps[i], Rect2((size - s) * 0.5 + Vector2(slide, 0), s), false, Color(1, 1, 1, a))
+func _draw_map() -> void:
+	var W := size.x; var H := size.y; var n := Arena.count(); var k := clampf(_mt / 0.28, 0, 1); var intro := 1.0 - pow(1.0 - clampf(_st / 0.35, 0, 1), 3.0) if stage == "map" else 1.0
+	var spin := int(_mroll * 16.0) % n if _mroll > 0.0 else -1; var show_ := spin if spin >= 0 else mcur
+	draw_rect(Rect2(0, 0, W, H), Color.BLACK)
+	if k < 1.0: _scenery(_mprev, 1.0, 0.0)
+	_scenery(show_, k, (1.0 - k) * 40.0)
+	draw_polygon(PackedVector2Array([Vector2(0, H * 0.45), Vector2(W, H * 0.45), Vector2(W, H), Vector2(0, H)]), PackedColorArray([Color(0, 0, 0, 0), Color(0, 0, 0, 0), Color(0, 0, 0, 0.90), Color(0, 0, 0, 0.90)]))
+	var top := lerpf(-70.0, 0.0, intro)
+	draw_colored_polygon(PackedVector2Array([Vector2(W * 0.5 - 250, top), Vector2(W * 0.5 + 250, top), Vector2(W * 0.5 + 215, top + 50), Vector2(W * 0.5 - 215, top + 50)]), Color(0.03, 0.03, 0.04, 0.88))
+	draw_line(Vector2(W * 0.5 - 215, top + 50), Vector2(W * 0.5 + 215, top + 50), GOLD, 2.0, true); _txt(_big, Vector2(0, top + 37), "STAGE  SELECT", 32, Color(0.98, 0.95, 0.88), HORIZONTAL_ALIGNMENT_CENTER, W, 0)
+	var nk := 1.0 - pow(1.0 - clampf(_mt / 0.22, 0, 1), 3.0); var x0 := _card_pos(0).x + (1.0 - nk) * -120.0; var y := _card_pos(0).y - 62.0
+	_txt(_big, Vector2(x0, y), Arena.MAPS[show_].name if show_ < n else "RANDOM", 60, Color(1, 1, 1, nk), HORIZONTAL_ALIGNMENT_LEFT, W, 10); _txt(_small, Vector2(x0 + 3, y + 30), Arena.MAPS[show_].text if show_ < n else "Let the wind decide", 19, Color(0.95, 0.88, 0.74, nk), HORIZONTAL_ALIGNMENT_LEFT, W, 5)
+	for i in n + 1:
+		var o := _card_pos(i) + Vector2(0, (1.0 - clampf(_st * 4.5 - i * 0.12, 0, 1)) * 220.0 if stage == "map" else 0.0); var hot := i == mcur or i == spin; var r := Rect2(o, CARD)
+		draw_rect(Rect2(o + Vector2(5, 6), CARD), Color(0, 0, 0, 0.5))
+		if i < n: draw_texture_rect(_maps[i], r, false, Color(1.1, 1.1, 1.1) if hot else Color(0.48, 0.48, 0.52))
+		else: draw_rect(r, Color(0.20, 0.16, 0.10) if hot else Color(0.09, 0.08, 0.08)); _txt(_big, o + Vector2(0, 80), "?", 66, GOLD if hot else Color(0.55, 0.47, 0.32), HORIZONTAL_ALIGNMENT_CENTER, CARD.x)
+		draw_rect(Rect2(o + Vector2(0, CARD.y - 24), Vector2(CARD.x, 24)), Color(0, 0, 0, 0.72)); _txt(_big, o + Vector2(0, CARD.y - 7), Arena.MAPS[i].name if i < n else "RANDOM", 15, Color.WHITE if hot else Color(0.68, 0.66, 0.62), HORIZONTAL_ALIGNMENT_CENTER, CARD.x, 0)
+		draw_rect(r, Color(1, 1, 1, 0.9) if i == spin else Color(0.55, 0.45, 0.30, 0.8), false, 3.0 if i == spin else 1.5)
+	if intro >= 1.0:
+		var g := 4.0 + (0.0 if stage != "map" else 2.5 * (0.5 + 0.5 * sin(_t * 7.0))); var c := Rect2(Vector2(_mx, _card_pos(0).y), CARD); draw_rect(c.grow(g + 2.0), Color(GOLD.r, GOLD.g, GOLD.b, 0.3), false, 9.0); draw_rect(c.grow(g), GOLD.lightened(0.3 if stage == "map" else 0.7), false, 3.5)
+	var tip := "%s / arrows  move     Enter or click  choose     Esc  back" % ("A D" if Binds.map.left[0] == "k%d" % KEY_A and Binds.map.right[0] == "k%d" % KEY_D else "Left/right")
+	if mode == "online": tip = "Press Esc again to disconnect" if _leave_t > 0.0 else ("Your friend is the host and picks the stage     Esc  disconnect" if _guest() else tip.replace("back", "disconnect"))
+	_txt(_small, Vector2(0, H - 16), tip if stage == "map" else "", 15, Color(0.86, 0.83, 0.76), HORIZONTAL_ALIGNMENT_CENTER, W, 4)
+	var fl := 0.6 * clampf(1.0 - _st / 0.3, 0, 1); if stage == "mapped": fl = maxf(fl, clampf((_st - MAP_TIME + 0.15) / 0.15, 0, 1))
+	draw_rect(Rect2(0, 0, W, H), Color(1, 0.96, 0.88, fl))
+
 func _tile_pos(i: int) -> Vector2:
 	var w := (RND + 1) * TILE.x + RND * GAP
 	return Vector2(size.x * 0.5 - w * 0.5 + i * (TILE.x + GAP), size.y - 48.0 - TILE.y)
@@ -208,6 +298,7 @@ func _who(s: int) -> String:
 
 func _draw() -> void:
 	if stage in ["vs", "done"]: _draw_vs(); return
+	if stage in ["map", "mapped"]: _draw_map(); return
 	var W := size.x; var H := size.y; var intro := 1.0 - pow(1.0 - clampf(_t / 0.35, 0, 1), 3.0)
 	# darker towards the bottom, so the tiles and names read
 	draw_polygon(PackedVector2Array([Vector2(0, H * 0.55), Vector2(W, H * 0.55), Vector2(W, H), Vector2(0, H)]), PackedColorArray([Color(0, 0, 0, 0), Color(0, 0, 0, 0), Color(0, 0, 0, 0.85), Color(0, 0, 0, 0.85)]))
@@ -268,10 +359,11 @@ func _draw_side(s: int, intro: float) -> void:
 		_txt(_big, Vector2(0 if s == 0 else W * 0.62, H * 0.50), "?", 260, Color(GOLD.r, GOLD.g, GOLD.b, 0.85 + 0.15 * sin(_t * 4.0)), HORIZONTAL_ALIGNMENT_CENTER, W * 0.38, 14)
 		_txt(_small, Vector2(x0, y + 90), "Leave it to fate", 17, Color(0.9, 0.87, 0.8, a), al, w, 4)
 	else:
-		var d: Dictionary = Moves.ROSTER[i]; _txt(_small, Vector2(x0, y + 90), d.style, 17, Color(0.95, 0.91, 0.82, a), al, w, 4)
+		var d: Dictionary = Moves.ROSTER[i]; _txt(_small, Vector2(x0, y + 86), d.style, 17, Color(0.95, 0.91, 0.82, a), al, w, 4)
+		_txt(_small, Vector2(x0, y + 105), "%s  +  %s" % [Arms.MORE[d.model].weapon_name, Arms.SECOND[d.model].weapon_name], 15, Color(GOLD.r, GOLD.g, GOLD.b, a), al, w, 4)
 		var n := 0
 		for q: String in ["SPEED", "POWER", "REACH"]:
-			var by := y + 105.0 + 21.0 * n; var v: float = d.rate[n] * clampf(_nt[s] * 4.0 - n * 0.4, 0, 1); n += 1
+			var by := y + 116.0 + 21.0 * n; var v: float = d.rate[n] * clampf(_nt[s] * 4.0 - n * 0.4, 0, 1); n += 1
 			_txt(_small, Vector2(x0, by + 12), q, 14, Color(0.82, 0.80, 0.74, a), al, w, 3)
 			for j in 10:
 				var bx: float = X.call(tx + 64.0 + j * 17.0); var sg := -1.0 if r else 1.0
@@ -292,6 +384,7 @@ func _draw_vs() -> void:
 		var nk := 1.0 - pow(1.0 - clampf((_st - 0.18) / 0.25, 0, 1), 3.0); var nx := dir * (1.0 - nk) * 600.0
 		var al := HORIZONTAL_ALIGNMENT_LEFT if s == 0 else HORIZONTAL_ALIGNMENT_RIGHT
 		_txt(_big, Vector2(46 + nx, H - 74 if s == 0 else 104), Moves.ROSTER[cur[s]].name, 88, Color.WHITE, al, W - 92, 14); _txt(_small, Vector2(50 + nx, H - 40 if s == 0 else 138), Moves.ROSTER[cur[s]].title, 24, c.lightened(0.55), al, W - 100, 6)
+	_txt(_small, Vector2(0, H - 18), Arena.MAPS[game.map_now].name, 22, Color(GOLD.r, GOLD.g, GOLD.b, clampf(_st * 3.0 - 1.0, 0, 1)), HORIZONTAL_ALIGNMENT_CENTER, W, 6)
 	var top := Vector2(W * 0.5 + sk * 0.5, 0); var bot := Vector2(W * 0.5 - sk * 0.5, H)
 	draw_line(top, bot, Color(1.0, 0.75, 0.35, 0.35 * k), 26.0, true); draw_line(top, bot, Color(1.0, 0.95, 0.8, k), 6.0, true)
 	var vk := clampf((_st - 0.12) / 0.16, 0, 1); var z := lerpf(4.0, 1.0, 1.0 - pow(1.0 - vk, 3.0)) + 0.02 * _st

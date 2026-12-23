@@ -85,7 +85,7 @@ func slash_mark(at: Vector3, att: Fighter) -> void:
 	var q := _quad(at, Vector2(0.4, 0.05), Vector2(2.3, 0.012), Color(1, 0.92, 0.85), 0.13, 5.0); q.m.billboard_mode = BaseMaterial3D.BILLBOARD_DISABLED
 	var z := (cam.global_position - at).normalized(); var x := (v - z * v.dot(z)).normalized(); q.n.basis = Basis(x, z.cross(x), z)
 func telegraph(f: Fighter, type: String) -> void:
-	var c := Color(0.25, 0.62, 1.0) if type == "azure" else Color(1.0, 0.08, 0.04)
+	var c := Color(0.25, 0.62, 1.0) if type == "azure" else Fighter.GOLD if type == "surge" else Color(1.0, 0.08, 0.04)
 	for s in [Vector2(3.0, 0.07), Vector2(0.10, 1.5), Vector2(0.9, 0.9)]:
 		var q := _quad(f.rig.grip_w, s * 0.4, s, c, 0.42, 4.5); q.follow = f
 	f.glow = Color(c.r, c.g, c.b, 1.0)
@@ -103,6 +103,8 @@ func _process(dt: float) -> void:
 ## Forget the ribbons of light left by fighters who are no longer on stage
 func clear_trails() -> void:
 	for k in _trails: _trails[k].h.clear(); _trails[k].im.clear_surfaces()
+## A weapon was changed: its ribbon must not stretch over to the new one
+func cut_trail(f: Fighter) -> void: for k in [f, f.rig]: if _trails.has(k): _trails[k].h.clear(); _trails[k].im.clear_surfaces()
 func trail(f: Fighter, on: bool, col: Color) -> void:
 	_trail(f, f, f.rig.grip_w, f.rig.tip, on, col)
 	if f.rig.two: _trail(f, f.rig, f.rig.grip2_w, f.rig.tip2, on, col)

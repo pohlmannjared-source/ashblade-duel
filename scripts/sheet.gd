@@ -2,12 +2,12 @@ extends Node3D
 ## Dev tool: contact sheet of moves. --scene res://scenes/sheet.tscn -- crane l1,l2 out
 func _ready() -> void:
 	var a := OS.get_cmdline_user_args()
-	var d: Dictionary = Moves.ROSTER[Moves.ROSTER.find_custom(func(x): return x.model == a[0])]
+	var d: Dictionary = Moves.ROSTER[Moves.ROSTER.find_custom(func(x): return x.model == a[0].trim_suffix("+"))]; var sets := Arms.sets(d); d = sets[1 if a[0].ends_with("+") else 0]
 	var we := WorldEnvironment.new(); var e := Environment.new(); we.environment = e; add_child(we)
 	e.background_mode = Environment.BG_COLOR; e.background_color = Color(0.3, 0.32, 0.35); e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; e.ambient_light_color = Color(0.8, 0.85, 0.9); e.ambient_light_energy = 1.2; e.tonemap_mode = Environment.TONE_MAPPER_AGX; e.tonemap_exposure = 1.4
 	var l := DirectionalLight3D.new(); l.rotation_degrees = Vector3(-40, 40, 0); l.light_energy = 2.5; l.shadow_enabled = true; l.directional_shadow_max_distance = 10; add_child(l)
 	var fl := MeshInstance3D.new(); fl.mesh = PlaneMesh.new(); fl.mesh.size = Vector2(12, 12); add_child(fl)
-	var r := Rig.new(); add_child(r); r.setup(d)
+	var r := Rig.new(); add_child(r); r.setup(sets[0], sets[1]); r.equip(1 if a[0].ends_with("+") else 0)
 	var cam := Camera3D.new(); add_child(cam); cam.fov = 32; cam.position = Vector3(3.6, 1.7, 4.6); cam.look_at(Vector3(0, 1.0, 0.2))
 	get_window().size = Vector2i(400, 400)
 	var st := Moves.stance_of(d); var names := a[1].split(","); var cols := 8

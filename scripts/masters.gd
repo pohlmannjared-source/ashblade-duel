@@ -5,7 +5,7 @@ class_name Masters
 ## Blows that land heat the gauntlets. At full heat the next heavy attack is "burst".
 const EMBER := {
 	name = "HEI YAN", full = "Hei Yan, the Ember Fist", title = "The Ember Fist", model = "ember", weapon = "", fists = true, nimble = false, voice = 0.86, tint = Color(1.0, 0.48, 0.14), trail = Color(1.0, 0.50, 0.18),
-	hp = 1040.0, qi = 110.0, run = 4.7, walk = 2.9, sprint = 6.7, blade = [0.0, 0.62], reach = 0.55, near = 0.86, range = 2.3, edge_range = [3.0, 6.0], gap = 0.09, radius = 0.40, armor = true, cost_azure = 25.0, cost_crimson = 40.0, power = "heat",
+	hp = 1000.0, qi = 110.0, run = 4.7, walk = 2.9, sprint = 6.7, blade = [0.0, 0.62], reach = 0.55, near = 0.86, range = 2.3, edge_range = [3.0, 6.0], gap = 0.09, radius = 0.40, armor = true, cost_azure = 25.0, cost_crimson = 40.0, power = "heat",
 	stance = {hy = -0.17, hyaw = -30, cyaw = -32, cpit = 8, raz = -38, rr = 0.36, rh = 1.12, baz = 10, laz = 6, lr = 0.52, lh = 1.34, lbaz = -8, lbel = 42, lfx = 0.18, lfz = 0.27, lfy = 6, rfx = -0.20, rfz = -0.27, rfy = -50, look = 0.9},
 	guard = {hy = -0.22, hyaw = -8, cyaw = -6, cpit = 12, raz = -8, rr = 0.36, rh = 1.42, baz = 0, laz = 10, lr = 0.42, lh = 1.36, lbaz = 0, lbel = 20, lfx = 0.18, lfz = 0.27, rfx = -0.20, rfz = -0.24, rfy = -40},
 	sprint_pose = {hy = -0.15, hpit = 16, cpit = 32, cyaw = 0, hyaw = 0, raz = -70, rr = 0.36, rh = 1.05, laz = 70, lr = 0.38, lh = 1.05, lbel = 0},
@@ -63,7 +63,7 @@ const EMBER := {
 			[0.46, {air = 0, rfl = 0, rfz = 0.50, lfl = 0, lfz = -0.36, hy = -0.36, cpit = 22, hpit = 6, raz = -20, rr = 0.45}],
 			[0.86, {rest = 1}]]},
 		# cannon punch: a long breath, then everything behind one fist
-		h1 = {dur = 1.30, cancel = 0.86, hold = 0.32, armor = true, hits = [[0.44, 0.58, 102, 30, "knock"]], go = [0.32, 0.54, 3.0], sfx = "swing_heavy", quake = 0.32, keys = [
+		h1 = {dur = 1.30, cancel = 0.86, hold = 0.32, armor = true, hits = [[0.44, 0.58, 102, 30, "heavy"]], go = [0.32, 0.54, 3.0], sfx = "swing_heavy", quake = 0.32, keys = [
 			[0.0, {raz = -50, rr = 0.36, rh = 1.2, cyaw = -44, hyaw = -30, hy = -0.20, laz = 4, lr = 0.56, lh = 1.40, spin = 0}],
 			[0.30, {raz = -104, rr = 0.40, rh = 1.05, cyaw = -98, hyaw = -62, hy = -0.46, hz = -0.18, cpit = 14, crol = 10, lfz = 0.36, rfz = -0.44, laz = -14, lr = 0.62, lh = 1.42, baz = 0}],
 			[0.40, {lfl = 0.20, lfz = 0.5, hy = -0.40, cyaw = -90}],
@@ -92,7 +92,7 @@ const EMBER := {
 			[0.88, {rh = 0.72, hy = -0.50}],
 			[1.40, {rest = 1}]]},
 		# full heat: everything stored goes out through one open hand
-		burst = {dur = 1.46, cancel = 1.04, armor = true, reach = 1.4, hits = [[0.44, 0.60, 175, 46, "knock", "b"]], boom = 0.46, go = [0.26, 0.52, 4.2], sfx = "swing_heavy", quake = 0.6, track = 0.42, keys = [
+		burst = {dur = 1.46, cancel = 1.04, armor = true, reach = 1.4, hits = [[0.44, 0.60, 152, 40, "knock", "b"]], boom = 0.46, go = [0.26, 0.52, 4.2], sfx = "swing_heavy", quake = 0.6, track = 0.42, keys = [
 			[0.0, {raz = -50, rr = 0.36, rh = 1.1, both = 1, cyaw = -20, hyaw = -10, hy = -0.26, spin = 0, elb = 0, lelb = 0}],
 			[0.20, {raz = -76, rr = 0.34, rh = 0.96, bel = 50, both = 1, cyaw = -30, hyaw = -20, hy = -0.50, hz = -0.16, cpit = 24, rfl = 0.0}],
 			[0.36, {hy = -0.40, lfl = 0.22, lfz = 0.4, hz = 0}],
@@ -139,12 +139,6 @@ const EMBER := {
 			[0.48, {rh = 0.42, hy = -0.56, cpit = 50}],
 			[0.76, {hy = -0.50, cpit = 40}],
 			[1.16, {rest = 1}]]},
-		surge = {dur = 0.86, cancel = 0.66, armor = true, hits = [], surge = 0.36, sfx = "swing_heavy", quake = 0.6, keys = [
-			[0.0, {hy = -0.24, cpit = 14}],
-			[0.20, {raz = -16, rr = 0.32, rh = 1.42, both = 1, hy = -0.10, rfl = 0.4, rfz = 0.1, cyaw = 0, hyaw = 0, cpit = 20}],
-			[0.35, {raz = -84, rr = 0.62, rh = 1.30, both = 1, rfl = 0, rfz = -0.26, hy = -0.48, cpit = -14}],
-			[0.56, {hy = -0.40, cpit = -20}],
-			[0.86, {rest = 1}]]},
 		# quicker and longer than anyone else's
 		grab = {dur = 0.88, cancel = 0.82, grab = [0.22, 0.36, 1.95], hits = [], go = [0.05, 0.30, 2.0], track = 0.22, sfx = "swing2", near = 0.70, keys = [
 			[0.0, {raz = -50, rr = 0.42, rh = 1.2, both = 1, cyaw = 0, hyaw = 0, hy = -0.26, cpit = 14, spin = 0, elb = 0}],
@@ -328,12 +322,6 @@ const IMMORTAL := {
 			[0.50, {hy = -0.50, rh = 0.95}],
 			[0.78, {hx = 0.10, crol = 14, hy = -0.38, bel = -10}],
 			[1.14, {rest = 1}]]},
-		surge = {dur = 0.90, cancel = 0.70, hits = [], surge = 0.38, sfx = "swing_heavy", quake = 0.4, keys = [
-			[0.0, {l2h = 0, hy = -0.2, raz = -60, rr = 0.46, rh = 1.2, baz = 0, bel = 80, spin = 0}],
-			[0.20, {spin = 180, rh = 1.55, bel = 84, hy = 0.0, rfl = 0.3, laz = 90, lr = 0.5, lh = 1.5, cpit = -10}],
-			[0.37, {spin = 360, rh = 0.98, bel = 88, rfl = 0, hy = -0.36, cpit = 14, hx = 0.06}],
-			[0.60, {hy = -0.28, crol = 10, cpit = -12, lh = 1.6}],
-			[0.90, {rest = 1}]]},
 		grab = {dur = 1.0, cancel = 0.94, grab = [0.30, 0.42, 1.70], hits = [], go = [0.10, 0.36, 1.5], track = 0.26, near = 0.9, sfx = "swing2", keys = [
 			[0.0, {l2h = 0, raz = -96, rr = 0.42, rh = 0.98, baz = 170, bel = 20, laz = 60, lr = 0.42, lh = 1.2, cyaw = 26, hyaw = 14, hy = -0.2, spin = 0}],
 			[0.16, {laz = 96, lr = 0.55, lh = 1.4, cyaw = 50, hyaw = 26, crol = 16, hx = 0.10, lfl = 0.14, lfz = 0.4}],
@@ -365,7 +353,7 @@ const IMMORTAL := {
 ## "edge" throws the hook: caught, the opponent is dragged in; parried, Mo Lian is.
 const PUPPETEER := {
 	name = "MO LIAN", full = "Mo Lian, the Hollow Puppeteer", title = "The Hollow Puppeteer", model = "puppeteer", weapon = "kama", chain = true, nimble = true, voice = 1.06, tint = Color(0.72, 0.34, 1.0), trail = Color(0.70, 0.52, 0.95), loose = 0.62, push = 1.9, gait = "puppet",
-	hp = 1050.0, qi = 100.0, run = 4.4, walk = 2.9, sprint = 6.6, blade = [0.30, 0.26], reach = 2.5, near = 2.1, range = 3.9, edge_range = [2.6, 5.2], gap = 0.09, radius = 0.36, armor = false, cost_azure = 25.0, cost_crimson = 40.0,
+	hp = 1100.0, qi = 100.0, run = 4.4, walk = 2.9, sprint = 6.6, blade = [0.30, 0.26], reach = 2.5, near = 2.1, range = 3.9, edge_range = [2.6, 5.2], gap = 0.09, radius = 0.36, armor = false, cost_azure = 25.0, cost_crimson = 40.0,
 	stance = {hy = -0.05, hyaw = -16, cyaw = -20, cpit = 2, raz = -74, rr = 0.46, rh = 1.20, baz = -14, bel = 0, len = 0.52, laz = 34, lr = 0.46, lh = 1.34, lfx = 0.10, lfz = 0.17, lfy = 8, rfx = -0.12, rfz = -0.19, rfy = -36, look = 1.0},
 	guard = {hy = -0.13, hyaw = -10, cyaw = -8, cpit = 4, raz = -36, rr = 0.50, rh = 1.02, baz = -60, bel = -30, len = 0.35, laz = 34, lr = 0.50, lh = 1.56, lfx = 0.12, lfz = 0.24, rfx = -0.14, rfz = -0.24},
 	sprint_pose = {hy = -0.10, hpit = 14, cpit = 36, cyaw = 0, hyaw = 0, raz = -130, rr = 0.50, rh = 1.10, baz = -170, bel = 0, len = 0.75, laz = 130, lr = 0.52, lh = 1.10},
@@ -501,12 +489,6 @@ const PUPPETEER := {
 			[0.50, {rh = 0.90, bel = -18, hy = -0.50, cpit = 46}],
 			[0.80, {len = 1.0, hy = -0.36}],
 			[1.20, {rest = 1}]]},
-		surge = {dur = 0.90, cancel = 0.70, hits = [], surge = 0.38, sfx = "swing_heavy", quake = 0.4, keys = [
-			[0.0, {hy = -0.2, cpit = 20, len = 0.6, spin = 0}],
-			[0.18, {hy = -0.50, cpit = 60, hpit = 20, raz = -50, rh = 0.6, laz = 50, lh = 0.6, bel = -40, look = 0}],
-			[0.36, {hy = 0.05, air = 0.22, cpit = -30, hpit = -8, raz = -84, rr = 0.6, rh = 1.7, baz = -90, bel = 20, len = 1.2, laz = 84, lr = 0.6, lh = 1.8, lfl = 0.1, rfl = 0.16, look = 1.0}],
-			[0.62, {air = 0.18, baz = 180, crol = 10}],
-			[0.90, {rest = 1}]]},
 		# the wooden hand
 		grab = {dur = 1.02, cancel = 0.96, grab = [0.31, 0.43, 1.75], hits = [], go = [0.10, 0.36, 1.5], track = 0.26, near = 0.9, sfx = "swing2", keys = [
 			[0.0, {len = 0.4, bel = -60, raz = -90, rr = 0.46, rh = 1.0, laz = 70, lr = 0.42, lh = 1.2, cyaw = 30, hyaw = 16, hy = -0.14, spin = 0}],

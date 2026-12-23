@@ -64,8 +64,18 @@ def fxn():
     rr=.42+.13*np.sin(a*3+1)+.1*np.sin(a*7+2)+.12*np.sin(a*13)+.08*np.sin(a*21+4);png('fx_ink',np.stack([np.ones_like(r)]*3+[np.clip((rr-r)*14,0,1)],-1))
     leaf=np.clip((np.cos(a*2.5)**2*.55+.32-r)*14,0,1);png('fx_leaf',np.stack([np.ones_like(r)]*3+[leaf],-1))
     N=512;png('noise',np.stack([st(noise(N,1.6,1,1)),st(noise(N,1.6,2,3)),st(noise(N,1.2,3,8))],-1))
+def foliage():
+    """bamboo blades and a pine branch: R shade, G where frost sits, A shape"""
+    N=512;y,x=np.mgrid[0:N,0:N]/N*2-1;y=-y;A=np.zeros((N,N));R=np.zeros((N,N))
+    for a,L,o in((0,1.75,-.92),(24,1.35,-.9),(-27,1.45,-.9),(46,.95,-.85),(-50,1.0,-.85)):
+        t=np.radians(a);u=(y-o)*np.cos(t)+x*np.sin(t);v=x*np.cos(t)-(y-o)*np.sin(t);k=np.clip(u/L,0,1);w=.105*np.sin(np.pi*k**.55)**.9*(u>0)*(u<L);m=np.clip((w-np.abs(v))*60,0,1);R=np.where(m>.5,.55+.45*np.clip(1-np.abs(v)/np.maximum(w,1e-3),0,1)*(np.abs(v)>.006)+.1*np.sin(v*420),R);A=np.maximum(A,m)
+    png('fx_blade',np.stack([R,R*0,R*0,A],-1));A=np.zeros((N,N));R=A.copy();r=np.random.default_rng(5);A=np.maximum(A,np.clip((.022-np.abs(x))*80,0,1)*(np.abs(y)<.95));R=A*.35
+    for i in range(420):
+        s=r.choice([-1,1]);y0=r.uniform(-.98,.80);L=r.uniform(.45,.95)*(1-.55*((y0+1)/2)**1.5);t=np.radians(r.uniform(28,62));ux,uy=s*np.sin(t),np.cos(t);u=x*ux+(y-y0)*uy;v=x*uy-(y-y0)*ux;m=np.clip((.0105*(1-.6*np.clip(u/L,0,1))-np.abs(v))*200,0,1)*(u>0)*(u<L);sh=r.uniform(.45,1);R=np.where(m>.4,sh,R);A=np.maximum(A,m)
+    png('fx_needle',np.stack([R,st(noise(N,1.6,3,2)),R*0,A],-1))
 if __name__=='__main__':
+    if 'foliage' in sys.argv: foliage();sys.exit()
     os.makedirs(OUT,exist_ok=True)
     with PE(6) as p:
-        for f in [p.submit(g) for g in(stone,fabric,leather,metal,brocade,rock,wood,fxn)]: f.result()
+        for f in [p.submit(g) for g in(stone,fabric,leather,metal,brocade,rock,wood,fxn,foliage)]: f.result()
     print('textures ok')

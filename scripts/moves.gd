@@ -154,12 +154,6 @@ const CRANE := {
 			[0.42, {rh = 0.74, bel = -28, hy = -0.44, cpit = 44}],
 			[0.66, {raz = 30, baz = 70, l2h = 0, bel = -10, rh = 0.95, hy = -0.30, cpit = 22, cyaw = 30}],
 			[1.0, {rest = 1}]]},
-		surge = {dur = 0.74, cancel = 0.56, hits = [], surge = 0.30, sfx = "swing_heavy", quake = 0.4, keys = [
-			[0.0, {raz = 10, rr = 0.4, rh = 1.2, baz = 120, bel = 20, cyaw = 30, hy = -0.24, spin = 0}],
-			[0.17, {raz = 30, rr = 0.36, rh = 1.0, baz = 170, bel = 0, cyaw = 50, hyaw = 26, hy = -0.50, cpit = 34, laz = 10, lr = 0.36, lh = 1.0}],
-			[0.31, {spin = -360, air = 0.30, hy = 0.05, raz = -76, rr = 0.6, rh = 1.7, baz = -84, bel = 40, cyaw = -30, hyaw = -10, cpit = -24, laz = 84, lr = 0.6, lh = 1.7, lfl = 0.15, rfl = 0.35, rfz = -0.2}],
-			[0.44, {air = 0, hy = -0.28, lfl = 0, rfl = 0, lfz = 0.35, rfz = -0.35, cpit = 6}],
-			[0.74, {rest = 1}]]},
 		grab = {dur = 0.96, cancel = 0.90, grab = [0.29, 0.40, 1.65], hits = [], go = [0.10, 0.34, 1.3], track = 0.24, sfx = "swing1", keys = [
 			[0.0, {raz = -92, rr = 0.46, rh = 1.0, baz = -150, bel = -16, l2h = 0, laz = 60, lr = 0.32, lh = 1.15, cyaw = 34, hyaw = 16, hy = -0.20, cpit = 6}],
 			[0.15, {laz = 84, lr = 0.36, lh = 1.05, cyaw = 48, hyaw = 26, hy = -0.32, cpit = 14, lfl = 0.12, lfz = 0.36, rfz = -0.3}],
@@ -191,7 +185,7 @@ const CRANE := {
 	}}
 
 const RAKSHASA := {
-	name = "TIE LUO", full = "Tie Luo, the Iron Rakshasa", nimble = false, voice = 0.78, tint = Color(1.0, 0.42, 0.18), trail = Color(1.0, 0.62, 0.32), title = "The Iron Rakshasa", model = "rakshasa", weapon = "dao", hp = 1200.0, qi = 115.0, run = 3.9, walk = 2.3, sprint = 5.7,
+	name = "TIE LUO", full = "Tie Luo, the Iron Rakshasa", nimble = false, voice = 0.78, tint = Color(1.0, 0.42, 0.18), trail = Color(1.0, 0.62, 0.32), title = "The Iron Rakshasa", model = "rakshasa", weapon = "dao", hp = 1090.0, qi = 115.0, run = 3.9, walk = 2.3, sprint = 5.7,
 	blade = [0.25, 1.24], gap = 0.24, radius = 0.44, armor = true, cost_azure = 25.0, cost_crimson = 40.0,
 	stance = {hy = -0.08, hyaw = -22, cyaw = -26, cpit = 8, raz = -30, rr = 0.40, rh = 1.12, baz = -8, bel = 118, l2h = 1, laz = 20, lr = 0.4, lh = 1.0, lfx = 0.19, lfz = 0.24, lfy = 12, rfx = -0.21, rfz = -0.24, rfy = -48, look = 0.9},
 	guard = {hy = -0.17, hyaw = -16, cyaw = -22, cpit = 10, raz = -22, rr = 0.46, rh = 1.12, baz = 80, bel = 38, l2h = 1, lfx = 0.2, lfz = 0.30, rfx = -0.22, rfz = -0.28, rfy = -45},
@@ -305,12 +299,6 @@ const RAKSHASA := {
 			[0.48, {rh = 0.68, bel = -24, hy = -0.50, cpit = 50}],
 			[0.84, {rh = 0.95, bel = 0, raz = 20, baz = 60, hy = -0.34, cpit = 28, hpit = 4}],
 			[1.25, {rest = 1}]]},
-		surge = {dur = 0.9, cancel = 0.70, armor = true, hits = [], surge = 0.38, sfx = "swing_heavy", quake = 0.6, keys = [
-			[0.0, {hy = -0.2, cpit = 10}],
-			[0.22, {rfl = 0.5, rfz = 0.3, hy = 0.0, raz = -20, rr = 0.34, rh = 1.5, baz = 0, bel = 100, cpit = -16, crol = 10}],
-			[0.37, {rfl = 0, rfz = 0.3, lfz = -0.2, hy = -0.46, cpit = 34, rh = 1.0, crol = 0, l2h = 0, raz = -80, rr = 0.5, baz = -90, bel = 10, laz = 80, lr = 0.6, lh = 1.0}],
-			[0.52, {cpit = -20, hy = -0.30, rh = 1.3, lh = 1.4, bel = 30}],
-			[0.9, {rest = 1}]]},
 		grab = {dur = 1.04, cancel = 0.98, grab = [0.33, 0.45, 1.75], hits = [], go = [0.12, 0.38, 1.4], track = 0.28, sfx = "swing_heavy", keys = [
 			[0.0, {l2h = 0, raz = -96, rr = 0.46, rh = 0.95, baz = -150, bel = -8, laz = 70, lr = 0.40, lh = 1.2, cyaw = 30, hyaw = 16, hy = -0.2, cpit = 8}],
 			[0.18, {laz = 110, lr = 0.56, lh = 1.45, cyaw = 62, hyaw = 34, hy = -0.36, cpit = 12, crol = -8, lfl = 0.16, lfz = 0.4}],
@@ -344,7 +332,7 @@ const RAKSHASA := {
 ## Spins carry the blades around with the arms held wide, so left and right strike in turn.
 const SWALLOW := {
 	name = "YAN SHUANG", full = "Yan Shuang, the Frost Swallow", title = "The Frost Swallow", model = "swallow", weapon = "yan", dual = true, nimble = true, voice = 1.12, tint = Color(0.35, 1.0, 0.92), trail = Color(0.38, 0.80, 0.77),
-	hp = 890.0, qi = 100.0, run = 5.0, walk = 3.1, sprint = 7.2, blade = [0.09, 0.75], gap = 0.09, radius = 0.34, armor = false, cost_azure = 25.0, cost_crimson = 40.0,
+	hp = 980.0, qi = 100.0, run = 5.0, walk = 3.1, sprint = 7.2, blade = [0.09, 0.75], gap = 0.09, radius = 0.34, armor = false, cost_azure = 25.0, cost_crimson = 40.0,
 	stance = {hy = -0.13, hyaw = 26, cyaw = 30, cpit = 9, raz = -6, rr = 0.45, rh = 1.10, baz = 8, bel = 12, laz = 84, lr = 0.40, lh = 1.50, lbaz = 24, lbel = 34, lfx = 0.14, lfz = -0.24, lfy = 46, rfx = -0.12, rfz = 0.27, rfy = -6, look = 0.9},
 	guard = {hy = -0.17, hyaw = 6, cyaw = 4, cpit = 8, raz = 8, rr = 0.44, rh = 1.18, baz = 48, bel = 46, laz = -8, lr = 0.38, lh = 1.24, lbaz = -48, lbel = 46, lfx = 0.14, lfz = -0.24, rfx = -0.13, rfz = 0.28},
 	sprint_pose = {hy = -0.14, hpit = 18, cpit = 38, cyaw = 0, hyaw = 0, raz = -132, rr = 0.46, rh = 0.98, baz = -165, bel = 6, laz = 132, lr = 0.46, lh = 0.98, lbaz = 165, lbel = 6},
@@ -485,12 +473,6 @@ const SWALLOW := {
 			[0.46, {raz = 20, rr = 0.50, rh = 0.74, baz = 50, bel = -28, both = 1, hy = -0.50, cpit = 48}],
 			[0.76, {raz = 10, rh = 1.0, baz = 70, bel = 10, both = 1, hy = -0.34, cpit = 26, hpit = 4}],
 			[1.10, {rest = 1}]]},
-		surge = {dur = 0.86, cancel = 0.66, armor = true, hits = [], surge = 0.36, sfx = "swing_heavy", quake = 0.4, keys = [
-			[0.0, {raz = 30, rr = 0.36, rh = 1.2, baz = 100, bel = 40, both = 1, cyaw = 0, hyaw = 0, hy = -0.30, cpit = 24, spin = 0}],
-			[0.22, {spin = 200, raz = -30, rr = 0.40, rh = 1.75, baz = -30, bel = 80, both = 1, hy = 0.0, air = 0.16, cpit = -10, lfl = 0.2, rfl = 0.1}],
-			[0.36, {spin = 360, air = 0, raz = -92, rr = 0.60, rh = 1.25, baz = -100, bel = 6, both = 1, hy = -0.44, cpit = 16, lfl = 0, rfl = 0, rfz = 0.4, lfz = -0.4}],
-			[0.50, {rh = 1.35, bel = 24, both = 1, cpit = -16, hy = -0.30}],
-			[0.86, {rest = 1}]]},
 		grab = {dur = 0.92, cancel = 0.86, grab = [0.27, 0.38, 1.62], hits = [], go = [0.08, 0.32, 1.35], track = 0.22, sfx = "swing2", keys = [
 			[0.0, {raz = -70, rr = 0.46, rh = 1.2, baz = -80, bel = 0, both = 1, cyaw = 0, hyaw = 0, hy = -0.24, cpit = 10, spin = 0}],
 			[0.14, {raz = -98, rr = 0.58, rh = 1.35, baz = -70, bel = 6, both = 1, hy = -0.36, cpit = -4, rfl = 0.12, rfz = 0.36}],

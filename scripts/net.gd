@@ -4,7 +4,7 @@ class_name Net extends Node
 ## what happened, on their own screen, so a parry that looks right is right whatever the lag. The result goes back as an event.
 signal changed
 const PORT := 27800
-const PROTO := 6
+const PROTO := 9
 const JOIN_TIMEOUT := 8.0
 static var rec: Variant = null      ## while a blow is being decided: the effects to replay on the other PC
 
@@ -15,6 +15,7 @@ var state := ""                     ## "" | hosting | joining | linked
 var note := ""                      ## what went wrong, for the menu
 var died := false
 var foe_pick := 0                   ## the fighter the other player chose
+var map := [-1, false]              ## guest: the host's cursor on the map screen, and whether it is settled
 var foe_hover := 0                  ## the tile their cursor is on, which can also be the random one
 var foe_locked := false
 var port := PORT
@@ -41,7 +42,7 @@ var _t0 := 0.0
 func _ready() -> void: process_mode = PROCESS_MODE_ALWAYS; process_priority = 10
 func _now() -> float: return Time.get_ticks_usec() / 1e6
 ## Both sides need the same moves, or the duel would drift apart
-static func build() -> int: return hash([PROTO, Moves.ROSTER, Moves.REACT])
+static func build() -> int: return hash([PROTO, Moves.ROSTER, Moves.REACT, Arms.MORE, Arms.SECOND, Arena.count()])
 
 ## This PC's Hamachi address, or "" if Hamachi is not running
 static func hamachi() -> String:
@@ -139,9 +140,11 @@ func _got(m: Array) -> void:
 			else: foe_locked = false
 			game._menu.foe_changed()
 		"set":
-			if not host and not on: _foe(m[1]); game._menu.settle(foe_pick, clampi(int(m[2]), 0, Moves.ROSTER.size() - 1))
+			if not host and not on: map = [-1, false]; _foe(m[1]); game._menu.settle(foe_pick, clampi(int(m[2]), 0, Moves.ROSTER.size() - 1))
+		"map":
+			if not host and not on: map = [clampi(int(m[1]), 0, Arena.count()), bool(m[2])]; game._menu.map_changed()
 		"go":
-			if not host: _key = m[1]; _foe(m[2]); game.pick = clampi(int(m[3]), 0, Moves.ROSTER.size() - 1); on = true; game._menu.close_for_duel(); game.start_match("online")
+			if not host: game.map_now = clampi(int(m[4]), 0, Arena.count() - 1); _key = m[1]; _foe(m[2]); game.pick = clampi(int(m[3]), 0, Moves.ROSTER.size() - 1); on = true; game._menu.close_for_duel(); game.start_match("online")
 		"round":
 			if on and not host: _key = m[1]; game.round_n = m[2]; game.begin_round()
 		"ko":
@@ -160,12 +163,14 @@ func _got(m: Array) -> void:
 # --- match flow: the host decides when rounds start and who won them
 func start() -> void:
 	if not host or state != "linked": return
-	_key += 1; on = true; _send(["go", _key, game.pick, foe_pick], true); game._menu.close_for_duel(); game.start_match("online")
+	_key += 1; on = true; _send(["go", _key, game.pick, foe_pick, game.map_now], true); game._menu.close_for_duel(); game.start_match("online")
 ## Where our cursor is on the select screen, and whether we have chosen
 func set_pick(tile: int, locked: bool) -> void: if state == "linked": _send(["pick", tile, locked], true)
 ## Both have chosen: the host fixes the picks before the versus splash, so a late change of mind cannot split the two PCs
-func send_set() -> void: _send(["set", game.pick, foe_pick], true)
+func send_set() -> void: map = [-1, false]; _send(["set", game.pick, foe_pick], true)
 func _foe(i: Variant) -> void: foe_pick = clampi(int(i), 0, Moves.ROSTER.size() - 1); foe_hover = foe_pick; foe_locked = false
+## The host moves over the maps, then settles on one
+func set_map(i: int, chosen: bool) -> void: if state == "linked" and host: _send(["map", i, chosen], true)
 func next_round() -> void: _key += 1; _send(["round", _key, game.round_n], true)
 func end_match() -> void: _send(["end"], true)
 func back_to_lobby() -> void: _send(["lobby"], true); _to_lobby()
@@ -193,7 +198,7 @@ func _apply(e: Dictionary) -> void:
 	var me: Fighter = game.f1; var foe: Fighter = game.f2
 	for x: Array in e.fx: _replay(x[0], x[1])
 	if me.st == Fighter.S.DEAD: return
-	me.qi = clampf(me.qi + e.dq, 0.0, me.d.qi); me.essence = clampf(me.essence + e.de, 0.0, 100.0); me.hp += e.dh; me.power = clampf(me.power + e.dp, 0.0, 100.0)
+	me.qi = clampf(me.qi + e.dq, 0.0, me.d.qi); me.essence = clampf(me.essence + e.de, 0.0, Fighter.ESSENCE_MAX); me.hp += e.dh; me.power = clampf(me.power + e.dp, 0.0, 100.0)
 	if e.dp > 0.0: me._cool = 3.5
 	if e.cb != 0: me.combo += e.cb; me.combo_t = e.ct
 	if me.st == Fighter.S.ATTACK and me.move == e.move: for k in e.hits: me.hit_i[k] = true

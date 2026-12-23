@@ -19,6 +19,8 @@ var _cast_of := {}
 var net: Net
 var selecting := false              ## the select screen is open
 var last_ip := ""
+var map := 0                        ## the map the player last chose. Arena.count() = random
+var map_now := 0                    ## the map of this match
 var diff := 1
 var quality := 1
 var _pt := 0.0
@@ -36,16 +38,20 @@ var _exec: Fighter = null
 var _exec_t := 0.0
 var _exec_side := 1.0
 var _proj: Array[Dictionary] = []
+var by := {} # damage by move, for balance runs
 var _dev := ""
 var _winner: Fighter
 var _key: DirectionalLight3D
 var _cam_yaw := PI
 var _side := 1.0
+var _cam_pitch := 0.14
+const MOUSE_LOOK := 0.0026      ## radians per pixel while not locked on
+const STICK_LOOK := 2.9         ## radians per second
 var _duo_side := Vector3(1, 0, 0)
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
-	for a in args: if a in ["--sim", "--shots", "--bench", "--input", "--rebind", "--dash", "--ground", "--answer", "--reel", "--contact", "--tour", "--net", "--portraits", "--select"]: _dev = a
+	for a in args: if a in ["--sim", "--shots", "--bench", "--input", "--rebind", "--dash", "--ground", "--lock", "--arms", "--answer", "--reel", "--contact", "--tour", "--net", "--portraits", "--maps", "--select"]: _dev = a
 	net = Net.new(); net.game = self; add_child(net)
 	load_settings()
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
@@ -65,10 +71,10 @@ func _ready() -> void:
 func _cfg() -> String: return "user://settings.cfg" if _dev == "" else "user://settings_test.cfg"
 func load_settings() -> void:
 	var c := ConfigFile.new()
-	if _dev == "" and c.load(_cfg()) == OK: quality = c.get_value("v", "quality", 1); diff = c.get_value("v", "diff", 1); pick = clampi(c.get_value("v", "pick", 0), 0, Moves.ROSTER.size() - 1); rival = clampi(c.get_value("v", "rival", -1), -1, Moves.ROSTER.size() - 1); last_ip = c.get_value("v", "last_ip", ""); Binds.read(c)
+	if _dev == "" and c.load(_cfg()) == OK: quality = c.get_value("v", "quality", 1); diff = c.get_value("v", "diff", 1); pick = clampi(c.get_value("v", "pick", 0), 0, Moves.ROSTER.size() - 1); rival = clampi(c.get_value("v", "rival", -1), -1, Moves.ROSTER.size() - 1); last_ip = c.get_value("v", "last_ip", ""); map = clampi(c.get_value("v", "map", 0), 0, Arena.count()); Binds.read(c)
 func save_settings() -> void:
 	if _dev in ["--select", "--net"]: return # tests leave the player's choices alone
-	var c := ConfigFile.new(); c.set_value("v", "quality", quality); c.set_value("v", "diff", diff); c.set_value("v", "pick", pick); c.set_value("v", "rival", rival); c.set_value("v", "last_ip", last_ip); Binds.write(c); c.save(_cfg())
+	var c := ConfigFile.new(); c.set_value("v", "quality", quality); c.set_value("v", "diff", diff); c.set_value("v", "pick", pick); c.set_value("v", "rival", rival); c.set_value("v", "last_ip", last_ip); c.set_value("v", "map", map); Binds.write(c); c.save(_cfg())
 
 func _make_fighters() -> void:
 	cast(pick, _shown_rival())
@@ -79,23 +85,25 @@ func _choose_rival() -> int:
 ## Put two fighters on stage. Each is built once per side and kept, so changing back is instant.
 func cast(a: int, b: int) -> void:
 	for f in _cast_of.values(): f.visible = false; f.puppet = false; f.clear_ghosts()
+	for f in _cast_of.values(): f.locked = true; f.lock_t = 9.0
 	fx.clear_trails(); f1 = _actor(0, a); f2 = _actor(1, b); f1.foe = f2; f2.foe = f1; hud.f1 = f1; hud.f2 = f2
-	Mats.apply(f2.rig.model, f2.d.model, a == b)
+	Mats.apply(f2.rig, f2.d.model, a == b)
 func _actor(side: int, i: int) -> Fighter:
 	var k := side * 100 + i
 	if not _cast_of.has(k): var n := Fighter.new(); add_child(n); n.setup(Moves.ROSTER[i], self); n.brain = Brain.new(); _cast_of[k] = n
-	_cast_of[k].visible = true; return _cast_of[k]
+	_cast_of[k].locked = true; _cast_of[k].visible = true; return _cast_of[k]
 ## Build one fighter that has not been needed yet, so that browsing the select screen never stutters
 func warm_up() -> void:
 	for side in 2:
 		for i in Moves.ROSTER.size(): if not _cast_of.has(side * 100 + i): _actor(side, i).visible = false; return
 
 func _title_scene() -> void:
-	phase = "menu"; hud.show_fight = false; training = false; cast(pick, _shown_rival())
+	arena.show_map(0); phase = "menu"; hud.show_fight = false; training = false; cast(pick, _shown_rival())
 	f1.reset(Vector3(-1.05, 0, 3.2), 0.25); f2.reset(Vector3(1.25, 0, 2.6), -0.35); f1.scene_anim("win"); f2.scene_anim("intro"); f1.t = 1.0; f2.t = 1.6
 
 func start_match(m: String, foe := -1) -> void:
 	mode = m; training = m == "training"; round_n = 1
+	arena.show_map(map_now); sfx.wind.volume_db = Arena.MAPS[map_now].wind
 	cast(pick, net.foe_pick if m == "online" else (foe if foe >= 0 else _choose_rival()))
 	f1.puppet = false; f2.puppet = m == "online"; f1.wins = 0; f2.wins = 0
 	var h := Brain.Human.new(); h.game = self; f1.brain = h
@@ -181,7 +189,7 @@ func start_exec_cam(f: Fighter) -> void: Net.put("exec", []); _exec = f; _exec_t
 func end_exec_cam() -> void: Net.put("exec_end", []); _exec_t = maxf(_exec_t, 1.2)
 
 func spawn_projectile(f: Fighter, kind: String) -> void:
-	var dir := f.to_foe()
+	var dir := f.aim()
 	if kind == "knives":
 		for k in 3:
 			var n := MeshInstance3D.new(); var m := PrismMesh.new(); m.size = Vector3(0.05, 0.34, 0.012); n.mesh = m; n.material_override = Mats.get_mat("crane", "blade"); add_child(n)
@@ -207,6 +215,10 @@ func _projectiles(dt: float) -> void:
 			if not (foe.st == Fighter.S.DODGE and foe.t < 0.3): foe.take_hit(p.o, p.dmg, p.qi, "heavy" if p.kind == "wave" else "light", "normal", p.p, true); gone = true
 		if gone: n.queue_free(); _proj.remove_at(i)
 
+## The player steers the camera: not locked on, and not sharing the screen
+func free_cam() -> bool: return phase in ["intro", "fight"] and mode != "versus" and not f1.locked and not _menu.visible
+func _look(by: Vector2) -> void: _cam_yaw = wrapf(_cam_yaw - by.x, -PI, PI); _cam_pitch = clampf(_cam_pitch + by.y, -0.30, 0.85)
+
 func _camera(dt: float) -> void:
 	var want: Vector3; var look: Vector3; var fov := 52.0; var k := 9.0
 	var mid := (f1.position + f2.position) * 0.5; var sep := f1.dist()
@@ -230,7 +242,14 @@ func _camera(dt: float) -> void:
 		if s3.dot(_duo_side) < 0: s3 = -s3
 		_duo_side = _duo_side.slerp(s3, 1.0 - exp(-2.5 * dt)).normalized()
 		want = mid + _duo_side * (3.4 + sep * 0.72) + Vector3(0, 1.7 + sep * 0.08, 0); look = mid + Vector3(0, 1.0, 0); k = 6.0
+	elif not f1.locked:
+		var r := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
+		if r.length() > 0.2 and free_cam(): _look(r * r.length() * STICK_LOOK * dt * Vector2(1.0, 0.7))
+		var to3 := Vector3(sin(_cam_yaw) * cos(_cam_pitch), -sin(_cam_pitch), cos(_cam_yaw) * cos(_cam_pitch))
+		var piv := f1.position + Vector3(-to3.z, 0, to3.x).normalized() * 0.80 + Vector3(0, 1.46 * f1.rig.s, 0)
+		want = piv - to3 * 3.4; want.y = maxf(want.y, 0.35); look = piv + to3; k = 24.0
 	else:
+		_cam_pitch = 0.14
 		# orbit around the player rather than cutting through when the opponent changes sides
 		var fd := f1.to_foe(); _cam_yaw = lerp_angle(_cam_yaw, atan2(fd.x, fd.z), 1.0 - exp(-6.5 * dt))
 		var to := Vector3(sin(_cam_yaw), 0, cos(_cam_yaw)); var rt := Vector3(-to.z, 0, to.x)
@@ -250,6 +269,9 @@ func _camera(dt: float) -> void:
 	cam.rotation.z += sin(_time * 63.0) * s4 * 0.12
 
 func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventMouseMotion:
+		if free_cam(): _look(e.relative * MOUSE_LOOK)
+		return
 	if Binds.hit(e, "debug"): hud.debug = not hud.debug
 	if Binds.hit(e, "dummy") and training: dummy_mode = {stand = "guard", guard = "fight", fight = "stand"}[dummy_mode]; f2.brain.passive = dummy_mode != "fight"; f2.brain.block = dummy_mode == "guard"
 	if Binds.hit(e, "fullscreen"): DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN)
