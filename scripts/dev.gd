@@ -31,6 +31,7 @@ func _input_test() -> void:
 	g._menu.visible = false; g.start_match("training"); await _wait(1.9)
 	var p: Fighter = g.f1; var o: Fighter = g.f2
 	_expect("fight starts and player is human", g.phase == "fight" and p.brain is Brain.Human)
+	if _arg("only", "") == "depth": await _depth_test(p, o); get_tree().quit(); return
 	var z := p.position.z; _key(KEY_W, true); await _wait(0.5); _expect("W moves toward the opponent", p.position.z < z - 0.8); await _wait(0.5); _key(KEY_W, false); await _wait(0.2)
 	var h := o.hp; _mouse(L, true); await _wait(0.06); _mouse(L, false); _expect("LMB starts light 1", p.move == "l1"); await _wait(0.24); _expect("light 1 connects", o.hp < h)
 	_mouse(L, true); await _wait(0.06); _mouse(L, false); await _wait(0.12); _expect("LMB chains into light 2", p.move == "l2"); await _wait(0.2)
@@ -59,6 +60,32 @@ func _input_test() -> void:
 	_key(KEY_ESCAPE, true); _key(KEY_ESCAPE, false); await get_tree().process_frame; await get_tree().process_frame; _expect("Esc pauses", get_tree().paused); _key(KEY_ESCAPE, true); _key(KEY_ESCAPE, false); await get_tree().process_frame; await get_tree().process_frame; _expect("Esc resumes", not get_tree().paused)
 	g.quit_to_menu(); await _wait(0.2); _expect("menu returns", g.phase == "menu"); g.pick = 1; g.start_match("cpu"); await _wait(0.3); _expect("can play as Tie Luo", g.f1.d.model == "rakshasa"); g.quit_to_menu(); await _wait(0.1); g.start_match("versus"); await _wait(2.0); _expect("versus mode starts with two humans", g.f2.brain is Brain.Human and g.phase == "fight")
 	get_tree().quit()
+func _place(p: Fighter, o: Fighter, gap: float) -> void:
+	_mouse(MOUSE_BUTTON_RIGHT, false); p._to_move(); o._to_move(); p.air = 0.0; o.air = 0.0; p.invuln = 0.0; o.invuln = 0.0; p.hp = p.d.hp; o.hp = o.d.hp; p.qi = p.d.qi; o.qi = o.d.qi; p.vel = Vector3.ZERO; o.vel = Vector3.ZERO
+	p.position = Vector3(0, 0, gap / 2); o.position = Vector3(0, 0, -gap / 2); p.yaw = PI; o.yaw = 0.0; await _wait(0.4)
+## Grabs, held-back heavies, and one press for every parry
+func _depth_test(p: Fighter, o: Fighter) -> void:
+	var R := MOUSE_BUTTON_RIGHT
+	await _place(p, o, 1.9); o.brain.block = true; await _wait(0.4); _key(KEY_E, true); await _wait(0.08); _key(KEY_E, false); _expect("E starts a grab", p.move == "grab"); await _wait(0.5); _expect("a grab catches a guarding opponent", p.move == "throw" and o.st == Fighter.S.HELD); await _wait(1.0); _expect("the throw hurts and knocks away", o.hp < o.d.hp - 80 and o.react == "knock"); await _wait(1.8); _expect("both recover after the throw", p.can_act() and o.can_act()); o.brain.block = false
+	await _place(p, o, 1.9); o.start_move("grab"); await _wait(0.2); _mouse(R, true); await _wait(0.25); _expect("a parry does not stop a grab", p.st == Fighter.S.HELD); _mouse(R, false); await _wait(2.6); _expect("free again after being thrown", p.can_act())
+	await _place(p, o, 1.9); o.start_move("grab"); await _wait(0.18); _key(KEY_SHIFT, true); await _wait(0.06); _key(KEY_SHIFT, false); await _wait(0.4); _expect("a dodge beats a grab", p.hp == p.d.hp and p.st != Fighter.S.HELD); await _wait(0.8)
+	await _place(p, o, 1.9); o.start_move("grab"); await _wait(0.06); _key(KEY_SPACE, true); await _wait(0.06); _key(KEY_SPACE, false); await _wait(0.35); _expect("a jump beats a grab", p.hp == p.d.hp and p.st == Fighter.S.JUMP); await _wait(1.0)
+	await _place(p, o, 1.9); o.start_move("grab"); await _wait(0.1); _mouse(MOUSE_BUTTON_LEFT, true); await _wait(0.06); _mouse(MOUSE_BUTTON_LEFT, false); await _wait(0.35); _expect("an attack beats a grab", o.hp < o.d.hp and p.hp == p.d.hp); await _wait(1.0)
+	await _place(p, o, 1.7); p.start_move("grab"); o.start_move("grab"); await _wait(0.5); _expect("two grabs push each other off", p.react == "clash" and o.react == "clash" and p.hp == p.d.hp); await _wait(0.6)
+	# a held guard parries once, then blocks
+	var pa: int = p.stats.parries; var bl: int = p.stats.blocks
+	await _place(p, o, 1.7); o.start_move("h3"); o.chain = 1; while o.threat() > 0.08: await get_tree().process_frame
+	_mouse(R, true); await _wait(0.9); _mouse(R, false); print("   held: parries ", p.stats.parries - pa, " blocks ", p.stats.blocks - bl); _expect("holding on after a parry only blocks", p.stats.parries - pa == 1 and p.stats.blocks - bl >= 1); await _wait(0.6)
+	pa = p.stats.parries; await _place(p, o, 1.7); o.start_move("h3"); o.chain = 1; while o.threat() > 0.08: await get_tree().process_frame
+	_mouse(R, true); while p.stats.parries == pa and o.st == Fighter.S.ATTACK: await get_tree().process_frame
+	_mouse(R, false); await _wait(0.05); _mouse(R, true); await _wait(0.5); _mouse(R, false); _expect("a new press parries the next hit too", p.stats.parries - pa == 2); await _wait(0.8)
+	# held heavy
+	await _place(p, o, 3.4); _key(KEY_F, true); await _wait(0.55); _expect("holding F holds the heavy back", p.move == "h1" and p.holding); _key(KEY_F, false); await _wait(0.12); _expect("letting go releases it", not p.holding and p.t > p.mv.hold + 0.05); await _wait(1.3)
+	await _place(p, o, 3.4); _key(KEY_F, true); await _wait(0.95); _expect("it cannot be held forever", not p.holding); _key(KEY_F, false); await _wait(1.3)
+	await _place(p, o, 3.4); _key(KEY_F, true); await _wait(0.06); _key(KEY_F, false); await _wait(0.40); _expect("a tap is as fast as before", p.t > 0.40); await _wait(1.3)
+	await _place(p, o, 3.4); _key(KEY_F, true); await _wait(0.4); _mouse(R, true); await _wait(0.08); _expect("guard calls off a held heavy", p.st == Fighter.S.GUARD); _mouse(R, false); _key(KEY_F, false); await _wait(0.4)
+	pa = o.stats.parries; await _place(p, o, 2.4); var hb := Hold.new(); var ob: Brain = o.brain; o.brain = hb; _key(KEY_F, true); await _wait(0.40); hb.on = true; await _wait(0.12); hb.on = false; await _wait(0.12); _key(KEY_F, false); await _wait(0.6); _expect("a held heavy beats an early parry", o.stats.parries == pa and o.hp < o.d.hp); o.brain = ob; await _wait(1.6)
+	await _place(p, o, 2.2)
 func _pad(b: int, on: bool) -> void:
 	var e := InputEventJoypadButton.new(); e.button_index = b; e.pressed = on; Input.parse_input_event(e)
 func _axis(a: int, v: float) -> void:
@@ -130,6 +157,7 @@ func _reel() -> void:
 			var a: String = seq[0]
 			if a.begins_with("dodge"):
 				if p.can_act(): p.dodge_dir = {dodgeb = Vector3(0, 0, 1), dodgel = Vector3(-1, 0, 0), dodgef = Vector3(0, 0, -1)}[a]; p._enter(Fighter.S.DODGE, 0.05); seq.pop_front()
+			elif a.begins_with("hold:"): var hb := Hold.new(); hb.heavy = true; p.brain = hb; p.start_move(a.substr(5)); seq.pop_front()
 			elif a.begins_with("@"): o.do_react(a.substr(1)); o.vel = -o.fwd() * 4.0; seq.pop_front()
 			elif not a in ["light", "heavy", "azure", "crimson", "edge", "surge", "jump"]: p.start_move(a); seq.pop_front()
 			elif p.st != Fighter.S.JUMP or p.vy < 1.0: p.press(a); seq.pop_front()
@@ -166,18 +194,45 @@ func _go() -> void:
 	if g._dev == "--tour": _tour(); return
 	seed(int(_arg("seed", "1"))); g._menu.visible = false; g.pick = int(_arg("a", "0")); g.rival = int(_arg("b", "1")); g.start_match("cpu")
 	var c := Brain.Cpu.new(); c.skill = float(_arg("s1", "0.5")); g.f1.brain = c; g.f2.brain.skill = float(_arg("s2", "0.5"))
+	if _arg("turtle", "") != "": g.f1.brain = Turtle.new()
 	if g._dev == "--bench": g.quality = int(_arg("q", "1")); g.arena.set_quality(g.quality); DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED); Engine.max_fps = 0; var w := get_window(); w.borderless = true; w.size = Vector2i(1920, 1080); w.position = Vector2i.ZERO
 class Hold extends Brain:
 	var on := false
-	func think(_f: Fighter, _dt: float) -> Dictionary: return {mv = Vector3.ZERO, guard = on, sprint = false}
+	var heavy := false
+	func think(_f: Fighter, _dt: float) -> Dictionary: return {mv = Vector3.ZERO, guard = on, sprint = false, heavy = heavy}
+## Sits still and only parries, with very good timing. Dodges red attacks and executes when a guard breaks. Used to check that this does not win.
+class Turtle extends Brain:
+	var _last := ""
+	var _seen := 0.0
+	var _good := false
+	var _spot := false
+	var _down := 0.0
+	var _eta := 99.0
+	func think(f: Fighter, dt: float) -> Dictionary:
+		var foe := f.foe; var out := {mv = Vector3.ZERO, guard = false, sprint = false}; _down -= dt
+		if foe.st == Fighter.S.REACT and foe.react == "broken":
+			if foe.t > 0.2 and f.dist() < 3.2: f.press("execute")
+			out.mv = f.to_foe(); return out
+		if foe.st != Fighter.S.ATTACK: _last = ""; return out
+		var key := str(foe.seq) + "/" + str(foe.stats.hits + f.stats.blocks + f.stats.parries)
+		if key != _last: _last = key; _seen = 0.0; _good = randf() < 0.88; _spot = randf() < 0.4; _down = 0.0; _eta = 99.0; return out
+		_seen += dt; var th := foe.threat(); var grab: bool = foe.mv.has("grab")
+		_eta = _eta - dt if foe.get("holding") else minf(_eta, th)
+		if f.dist() > foe.threat_reach() + 0.6 or _seen < 0.03: return out
+		if foe.attack_type() == "crimson" or grab:
+			if th < 0.15 and (_good if not grab else _spot): f.press("dodge")
+			return out
+		if (th if _spot else _eta) < 0.10 and _good: _down = 0.16; _good = false
+		out.guard = _down > 0.0; return out
 ## Set situations, driven by a shared clock from the start of the fight. The guest attacks, the host receives. Both print what they see.
 func _net_cases(is_host: bool) -> void:
 	while g.phase != "fight": await get_tree().process_frame
 	var me: Fighter = g.f1; var foe: Fighter = g.f2; var br := Brain.Cpu.new(); br.passive = true; me.brain = Hold.new(); foe.brain = Brain.new()
 	var z := g._time as float; var seen := {}
-	for c in [["hit", 0.5], ["parry", 3.0], ["block", 6.0], ["veil", 9.0], ["execute", 12.5], ["kill", 18.5]]:
+	for c in [["hit", 0.5], ["parry", 3.0], ["block", 6.0], ["veil", 9.0], ["grab", 12.5], ["delay", 16.0], ["execute", 19.5], ["kill", 25.5]]:
 		while g._time - z < c[1]: await get_tree().process_frame
 		me.position = Vector3(0, 0, 0.9) if is_host else Vector3(0, 0, -0.9); me.yaw = PI if is_host else 0.0; seen = {}
+		me.brain.on = false
 		if is_host and c[0] in ["execute", "kill"]: me.do_react("broken")
 		if is_host and c[0] == "kill": me.hp = 60.0
 		await get_tree().create_timer(0.45).timeout
@@ -185,12 +240,14 @@ func _net_cases(is_host: bool) -> void:
 		if not is_host:
 			me.qi = 100.0
 			if c[0] in ["execute", "kill"]: me._buf = ""; me._begin_exec()
-			else: me.start_move("azure" if c[0] == "veil" else "h1")
+			elif c[0] == "grab": me.start_move("grab")
+			else: me.brain.heavy = c[0] == "delay"; me.start_move("azure" if c[0] == "veil" else "h1")
 		var t0: float = g._time
 		while g._time - t0 < (4.0 if c[0] in ["execute", "kill"] else 1.7):
-			me.brain.on = is_host and (c[0] == "block" or (c[0] == "parry" and (me.brain.on or (foe.st == Fighter.S.ATTACK and foe.threat() < 0.10))))
+			me.brain.on = is_host and (c[0] in ["block", "grab"] or (c[0] in ["parry", "delay"] and (me.brain.on or (foe.st == Fighter.S.ATTACK and foe.threat() < 0.10))))
 			if is_host and foe.st == Fighter.S.ATTACK and foe.threat() < 0.10:
 				if c[0] == "veil" and me.st != Fighter.S.VEIL and not seen.has("veil"): seen.veil = 1; me._veil()
+			if foe.holding or me.holding: seen["held back"] = 1
 			for f: Fighter in [me, foe]: if f.st == Fighter.S.REACT or f.st == Fighter.S.HELD or f.st == Fighter.S.DEAD: seen[("host " if (f == me) == is_host else "guest ") + f.react] = 1
 			if _arg("shoot", "") != "" and c[0] == "kill" and g._time - t0 > 0.9 and not seen.has("s"): seen.s = 1; _snap("net_exec")
 			await get_tree().process_frame

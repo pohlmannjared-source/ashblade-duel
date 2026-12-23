@@ -27,12 +27,17 @@ class Human extends Brain:
 			_was[b] = on
 		var cb: Basis = game.cam.global_transform.basis
 		var fw := -cb.z; fw.y = 0; fw = fw.normalized(); var rt := cb.x; rt.y = 0; rt = rt.normalized()
-		return {mv = (rt * v.x - fw * v.y).limit_length(1.0), guard = guard, sprint = sprint}
+		return {mv = (rt * v.x - fw * v.y).limit_length(1.0), guard = guard, sprint = sprint, heavy = Binds.held("heavy", pad, kb)}
 
 class Cpu extends Brain:
 	## skill 0..1
 	var skill := 0.5
 	var passive := false
+	var block := false             ## training: stand there and hold guard
+	var _pn := 0
+	var _eta := 99.0               ## when it expects the blow to land
+	var _fooled := false
+	var _delay := 0.0
 	var _seen := -1.0
 	var _plan := ""
 	var _plan_t := 0.0
@@ -42,22 +47,34 @@ class Cpu extends Brain:
 	var _strafe_t := 0.0
 	var _combo := 0
 	var _last := ""
+	## 0..0.5: how much the opponent just sits there and defends. The CPU answers that with more grabs and held-back heavies.
+	func _turtling(foe: Fighter) -> float:
+		var d: float = foe.stats.parries + foe.stats.blocks; return clampf((d / (d + foe.stats.hits + 4.0) - 0.25) * 1.6, 0.0, 0.5)
+	func _hit(f: Fighter, heavy: bool) -> void:
+		_delay = randf_range(0.18, 0.55) if randf() < 0.15 + 0.30 * skill + _turtling(f.foe) else 0.0
+		f.press("heavy" if heavy else "light")
 	func think(f: Fighter, dt: float) -> Dictionary:
 		var foe := f.foe
 		var out := {mv = Vector3.ZERO, guard = false, sprint = false}
-		if passive: return out
+		out.heavy = f.st == Fighter.S.ATTACK and f._held_t < _delay
+		if passive: out.guard = block; return out
+		if f.stats.parries != _pn: _pn = f.stats.parries; _guard_t = 0.0 # let go, ready to press again
 		var to := f.to_foe(); var dist := f.dist(); var side := Vector3(to.z, 0, -to.x)
 		_guard_t -= dt; _plan_t -= dt; _strafe_t -= dt
 		if _strafe_t <= 0.0: _strafe_t = randf_range(0.7, 2.0); _strafe = [-1.0, 1.0, 0.0].pick_random()
 		# --- defence: notice an attack after a reaction delay, decide once per attack
-		var key := foe.move + str(foe.stats.hits + foe.stats.blocks) if foe.st == Fighter.S.ATTACK else ""
+		var key := foe.move + str(foe.seq) + "/" + str(foe.stats.hits + f.stats.blocks + f.stats.parries) if foe.st == Fighter.S.ATTACK else ""
 		if key != _last: _last = key; _seen = 0.0; _answer = ""
 		if foe.st == Fighter.S.ATTACK:
 			_seen += dt
 			var th := foe.threat()
+			_eta = _eta - dt if foe.holding else minf(_eta, th)
+			var due := _eta if _fooled else th # a held-back heavy can bait an early answer
 			if _seen > lerpf(0.26, 0.07, skill) and _answer == "" and th < 90.0 and dist < foe.threat_reach() + 0.8:
-				var r := randf(); var ty := foe.attack_type()
-				if ty == "crimson": _answer = "dodge_p" if r < 0.15 + 0.6 * skill else ("dodge" if r < 0.75 else "none")
+				var r := randf(); var ty := foe.attack_type(); _eta = th; _fooled = randf() > 0.15 + 0.7 * skill
+				if foe.mv.has("grab"):
+					_answer = "strike" if r < 0.05 + 0.25 * skill else ("dodge" if r < 0.15 + 0.50 * skill else "none")
+				elif ty == "crimson": _answer = "dodge_p" if r < 0.15 + 0.6 * skill else ("dodge" if r < 0.75 else "none")
 				elif ty == "azure": _answer = "parry" if r < 0.10 + 0.55 * skill else ("dodge_p" if r < 0.35 + 0.5 * skill else "guard")
 				elif r < 0.06 + 0.30 * skill: _answer = "parry"
 				elif r < 0.42 + 0.33 * skill: _answer = "guard"
@@ -66,9 +83,10 @@ class Cpu extends Brain:
 			match _answer:
 				"guard": _guard_t = 0.25
 				"parry":
-					if th < 0.10: _guard_t = 0.16; _answer = "done"
+					if due < 0.10: _guard_t = 0.16; _answer = "done"
 				"dodge_p":
-					if th < 0.16: f.press("dodge"); _answer = "done"; out.mv = side * _strafe
+					if due < 0.16: f.press("dodge"); _answer = "done"; out.mv = side * _strafe
+				"strike": f.press("light"); _answer = "done"
 				"dodge": f.press("dodge"); _answer = "done"; out.mv = (side * (_strafe if _strafe != 0 else 1.0) - to * 0.3).normalized()
 		if _guard_t > 0.0: out.guard = true; return out
 		# trade blows: answer straight out of a block, parry or clash
@@ -82,7 +100,8 @@ class Cpu extends Brain:
 		if f.st == Fighter.S.ATTACK:
 			if f.t > f.mv.cancel - 0.12 and _combo > 0 and dist < 3.4 and f._buf == "":
 				_combo -= 1
-				f.press("heavy" if _combo == 0 and randf() < 0.55 else "light")
+				if foe.guarding and dist < 2.3 and randf() < 0.12 + 0.22 * skill: _combo = 0; f.press("execute")
+				else: _hit(f, _combo == 0 and randf() < 0.55)
 			return out
 		if f.st == Fighter.S.VEIL or (foe.st == Fighter.S.REACT and foe.react in ["veiled", "recoil"] and dist < 3.0):
 			if f._buf == "" and f.st != Fighter.S.REACT: _combo = randi_range(2, 4); f.press("light")
@@ -96,6 +115,7 @@ class Cpu extends Brain:
 			_plan_t = randf_range(0.25, 1.0) * lerpf(1.6, 0.6, skill); var r := randf()
 			if f.essence >= 100.0 and dist < 5.0 and randf() < 0.2 + 0.5 * skill: f.press("surge"); _plan = "rush"; return out
 			if foe.st == Fighter.S.REACT and foe.react == "knock": _plan = "wait"
+			elif dist < 5.0 and randf() < (0.30 + 0.35 * skill if foe.st == Fighter.S.GUARD else 0.07 + (0.4 + skill) * _turtling(foe)): _plan = "grab"
 			elif dist > 5.5 and f.edge_cd <= 0.0 and r < 0.35: _plan = "edge"
 			elif f.qi > 62.0 and r < 0.22 + 0.10 * skill: _plan = "azure" if randf() < 0.55 else "crimson"
 			elif r < 0.62 + 0.18 * skill: _plan = "rush"
@@ -104,8 +124,11 @@ class Cpu extends Brain:
 			else: _plan = "retreat"
 		match _plan:
 			"rush":
-				if dist < 3.1: _combo = randi_range(0, f.d.light.size() - 1) if randf() < 0.85 else 0; f.press("light" if randf() < 0.75 else "heavy"); _plan = "circle"; _plan_t = randf_range(0.5, 1.4) * lerpf(1.4, 0.6, skill)
+				if dist < 3.1: _combo = randi_range(0, f.d.light.size() - 1) if randf() < 0.85 else 0; _hit(f, randf() > 0.75); _plan = "circle"; _plan_t = randf_range(0.5, 1.4) * lerpf(1.4, 0.6, skill)
 				else: out.mv = (to + side * _strafe * 0.25).normalized(); out.sprint = dist > 6.0; _plan_t = maxf(_plan_t, 0.1)
+			"grab":
+				if dist < 2.3: f.press("execute"); _plan = "circle"; _plan_t = 0.6
+				else: out.mv = to; _plan_t = maxf(_plan_t, 0.1)
 			"azure", "crimson":
 				if dist < 6.0: f.press(_plan); _plan = "circle"; _plan_t = 0.8
 				else: out.mv = to; _plan_t = maxf(_plan_t, 0.1)

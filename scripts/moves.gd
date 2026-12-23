@@ -9,16 +9,18 @@ class_name Moves
 ## go:   [start, end, metres] forward travel.  cancel: when the next chained move may start.  type: normal | azure | crimson
 ## azure = must be parried or dodged, crimson = can only be dodged. Doing it perfectly triggers a Veilstep.
 ## surge = when the Power Surge bursts.
+## hold: where a heavy attack waits while the button stays down.  grab: [start, end, reach], ignores guard and parry; success plays "throw":
+## exec = its blows, carry = how far in front the victim is held, turn: [start, end, degrees], lift: [time, height] points for the victim
 
 const CRANE := {
-	name = "WEI SHAN", full = "Wei Shan, the Ash Crane", nimble = true, voice = 1.0, tint = Color(0.55, 0.78, 1.0), trail = Color(0.75, 0.88, 1.0), title = "The Ash Crane", model = "crane", weapon = "jian", hp = 1000.0, qi = 100.0, run = 4.7, walk = 2.9, sprint = 6.8,
+	name = "WEI SHAN", full = "Wei Shan, the Ash Crane", nimble = true, voice = 1.0, tint = Color(0.55, 0.78, 1.0), trail = Color(0.75, 0.88, 1.0), title = "The Ash Crane", model = "crane", weapon = "jian", hp = 1040.0, qi = 100.0, run = 4.7, walk = 2.9, sprint = 6.8,
 	blade = [0.12, 0.92], gap = 0.09, radius = 0.36, armor = false, cost_azure = 25.0, cost_crimson = 40.0,
 	stance = {hy = -0.07, hyaw = -28, cyaw = -34, cpit = 4, raz = -52, rr = 0.40, rh = 1.02, baz = 6, bel = 10, laz = 22, lr = 0.34, lh = 1.27, lfx = 0.12, lfz = 0.24, lfy = 6, rfx = -0.15, rfz = -0.24, rfy = -48, look = 0.9},
 	guard = {hy = -0.13, hyaw = -18, cyaw = -20, cpit = 6, raz = -8, rr = 0.46, rh = 1.22, baz = 62, bel = 42, laz = 30, lr = 0.40, lh = 1.36, lfx = 0.13, lfz = 0.28, rfx = -0.15, rfz = -0.26, rfy = -45},
 	sprint_pose = {hy = -0.10, hpit = 16, cpit = 34, cyaw = -10, hyaw = 0, raz = -128, rr = 0.42, rh = 0.92, baz = -168, bel = -8, laz = 120, lr = 0.40, lh = 0.95},
 	light = ["l1", "l2", "l3", "l4"], sprint_light = "l5", heavy = {neutral = "h1", early = "h2", late = "h3", sprint = "l5"},
 	moves = {
-		l1 = {dur = 0.66, cancel = 0.27, hits = [[0.10, 0.23, 40, 7, "light"]], go = [0.02, 0.2, 1.2], sfx = "swing1", keys = [
+		l1 = {dur = 0.66, cancel = 0.27, hits = [[0.10, 0.23, 45, 7, "light"]], go = [0.02, 0.2, 1.2], sfx = "swing1", keys = [
 			[0.0, {raz = -96, rr = 0.44, rh = 0.94, baz = -160, bel = -26, cyaw = -62, cpit = 14, crol = 8, hyaw = -40, hy = -0.20, hz = -0.06, laz = 35, lr = 0.45, lh = 1.3, lfz = 0.30, rfz = -0.30}],
 			[0.07, {cyaw = -70, lfl = 0.12, lfz = 0.42}],
 			[0.16, {raz = -6, rr = 0.61, rh = 1.26, baz = 0, bel = 8, cyaw = 6, cpit = 6, crol = 0, hyaw = -6, hy = -0.18, hz = 0.16, lfz = 0.56, lfl = 0, laz = 90, lr = 0.5}],
@@ -26,7 +28,7 @@ const CRANE := {
 			[0.33, {raz = 34, rr = 0.36, rh = 1.76, baz = 180, bel = 26, cyaw = 42, rfz = 0.05, rfl = 0.1, hy = -0.03}],
 			[0.46, {raz = -34, rr = 0.42, rh = 1.55, baz = 285, bel = 14, cyaw = -8, cpit = 2, crol = 0, hyaw = -10, rfz = -0.1, rfl = 0, lfz = 0.4, laz = 60, lh = 1.3}],
 			[0.66, {rest = 1}]]},
-		l2 = {dur = 0.86, cancel = 0.46, hits = [[0.10, 0.20, 34, 6, "light"], [0.31, 0.41, 34, 6, "light"]], go = [0.02, 0.36, 1.5], sfx = "swing2", keys = [
+		l2 = {dur = 0.86, cancel = 0.46, hits = [[0.10, 0.20, 38, 6, "light"], [0.31, 0.41, 38, 6, "light"]], go = [0.02, 0.36, 1.5], sfx = "swing2", keys = [
 			[0.0, {raz = 40, rr = 0.44, rh = 1.66, baz = 140, bel = 38, cyaw = 52, cpit = -8, crol = -8, hyaw = 26, hy = -0.06, lfz = 0.15, rfz = -0.2, laz = 110, lr = 0.42, lh = 1.1}],
 			[0.06, {rfl = 0.12, rfz = 0.2}],
 			[0.15, {raz = -4, rr = 0.61, rh = 1.2, baz = 0, bel = -4, cyaw = 0, cpit = 18, crol = 0, hy = -0.26, hz = 0.16, rfz = 0.55, rfl = 0, rfy = -8, lfz = -0.28, lfy = 40, hyaw = 0}],
@@ -36,7 +38,7 @@ const CRANE := {
 			[0.42, {raz = 52, rr = 0.48, rh = 1.42, baz = 110, bel = 22, cyaw = 54, cpit = -8, crol = -10, hyaw = 24, hy = -0.10, lfz = 0.4, lfl = 0, lfy = 6, rfz = 0.0, laz = 125}],
 			[0.58, {raz = 30, rr = 0.38, baz = 215, rh = 1.55, bel = 34, cyaw = 26, hy = -0.05}],
 			[0.86, {rest = 1}]]},
-		l3 = {dur = 1.0, cancel = 0.62, hits = [[0.24, 0.33, 36, 7, "light"], [0.40, 0.52, 44, 9, "light", "lf"]], go = [0.04, 0.46, 1.6], side = [0.05, 0.4, 0.5], sfx = "swing_heavy", keys = [
+		l3 = {dur = 1.0, cancel = 0.62, hits = [[0.24, 0.33, 40, 7, "light"], [0.40, 0.52, 48, 9, "light", "lf"]], go = [0.04, 0.46, 1.6], side = [0.05, 0.4, 0.5], sfx = "swing_heavy", keys = [
 			[0.0, {raz = 48, rr = 0.46, rh = 1.25, baz = 120, bel = 4, cyaw = 48, hyaw = 24, hy = -0.20, spin = 0, laz = 100, lr = 0.45, lh = 1.15, lfz = 0.2, rfz = -0.2, cpit = 10}],
 			[0.09, {spin = -60, raz = 20, rr = 0.58, baz = 50, hy = -0.12, rfl = 0.14, rfz = 0.1}],
 			[0.21, {spin = -230, raz = -30, rr = 0.6, baz = -40, cyaw = -20, hyaw = -10, air = 0.12, lfl = 0.18, rfl = 0.05, cpit = 4, hrol = 8}],
@@ -63,7 +65,7 @@ const CRANE := {
 			[0.46, {raz = 30, rr = 0.46, rh = 1.78, baz = 50, bel = 80, cyaw = 30, cpit = -12, hyaw = 12, hy = 0.0, lfz = 0.3, lfl = 0, lfy = 6, rfz = 0.1}],
 			[0.62, {raz = 10, baz = 60, bel = 160, rh = 1.7, rr = 0.36, hy = -0.04, laz = 70}],
 			[0.92, {rest = 1}]]},
-		h1 = {dur = 1.12, cancel = 0.70, hits = [[0.41, 0.56, 98, 21, "heavy"]], go = [0.16, 0.48, 2.7], sfx = "swing_heavy", quake = 0.12, keys = [
+		h1 = {dur = 1.12, cancel = 0.70, hold = 0.17, hits = [[0.41, 0.56, 108, 21, "heavy"]], go = [0.16, 0.48, 2.7], sfx = "swing_heavy", quake = 0.12, keys = [
 			[0.0, {raz = -80, rr = 0.42, rh = 1.3, baz = -130, bel = 30, cyaw = -50, hyaw = -34, hy = -0.16, laz = 10, lr = 0.5, lh = 1.3, spin = 0}],
 			[0.16, {raz = -104, baz = -165, rh = 1.0, cyaw = -82, hyaw = -52, hy = -0.40, cpit = 24, lfz = 0.35, rfz = -0.35, crol = 8}],
 			[0.28, {air = 0.38, hy = 0.05, spin = 140, cyaw = -50, hyaw = -20, rh = 1.5, bel = 40, rfl = 0.4, lfl = 0.2, lfz = 0.1, rfz = -0.1, cpit = 0, crol = 0, look = 0.3}],
@@ -72,7 +74,7 @@ const CRANE := {
 			[0.57, {rh = 0.74, bel = -26, raz = 20, baz = 30, cpit = 42, hy = -0.42}],
 			[0.80, {raz = 46, rr = 0.44, baz = 130, bel = 6, rh = 1.2, l2h = 0, hy = -0.24, cpit = 14, cyaw = 44, hyaw = 20, rfz = -0.2}],
 			[1.12, {rest = 1}]]},
-		h2 = {dur = 1.08, cancel = 0.66, hits = [[0.24, 0.36, 30, 7, "light", "rf"], [0.38, 0.51, 74, 15, "launch"]], go = [0.05, 0.46, 1.5], sfx = "swing_heavy", keys = [
+		h2 = {dur = 1.08, cancel = 0.66, hold = 0.11, hits = [[0.24, 0.36, 30, 7, "light", "rf"], [0.38, 0.51, 82, 15, "launch"]], go = [0.05, 0.46, 1.5], sfx = "swing_heavy", keys = [
 			[0.0, {raz = 40, rr = 0.4, rh = 1.1, baz = 130, bel = 0, cyaw = 40, hyaw = 20, hy = -0.24, spin = 0, cpit = 16, lfz = 0.2, rfz = -0.2}],
 			[0.11, {hy = -0.54, cpit = 28, spin = -50, cyaw = 20, laz = 100, lr = 0.5, lh = 0.8}],
 			[0.21, {hy = -0.56, spin = -200, rfx = -0.25, rfz = 0.72, rfl = 0.06, hpit = -10, raz = -60, baz = -100, rh = 0.9}],
@@ -82,7 +84,7 @@ const CRANE := {
 			[0.63, {air = 0.36, bel = 165, rh = 1.8, spin = -400}],
 			[0.79, {air = 0, spin = -360, hy = -0.24, rfl = 0, lfl = 0, rfx = -0.15, rfz = -0.24, lfz = 0.28, bel = 270, rr = 0.46, rh = 1.05, cpit = 14, cyaw = -10, raz = -40}],
 			[1.08, {rest = 1}]]},
-		h3 = {dur = 1.34, cancel = 0.94, hits = [[0.06, 0.13, 26, 5, "light"], [0.20, 0.27, 26, 5, "light"], [0.34, 0.41, 26, 5, "light"], [0.63, 0.80, 84, 17, "knock", "rf"]], go = [0.02, 0.76, 4.2], sfx = "swing2", keys = [
+		h3 = {dur = 1.34, cancel = 0.94, hold = 0.47, hits = [[0.06, 0.13, 26, 5, "light"], [0.20, 0.27, 26, 5, "light"], [0.34, 0.41, 26, 5, "light"], [0.63, 0.80, 94, 17, "knock", "rf"]], go = [0.02, 0.76, 4.2], sfx = "swing2", keys = [
 			[0.0, {raz = -50, rr = 0.36, rh = 1.25, baz = 0, bel = 2, cyaw = -56, hyaw = -34, hy = -0.16, laz = 10, lr = 0.5, lh = 1.3, lfz = 0.3, rfz = -0.28}],
 			[0.10, {raz = -8, rr = 0.8, cyaw = 42, hyaw = 26, cpit = 14, hy = -0.26, rfz = 0.48, laz = 150}],
 			[0.17, {raz = -40, rr = 0.42, rh = 1.4, cyaw = -30, hyaw = -10, lfz = 0.1, lfl = 0.08, cpit = 2, hy = -0.12, laz = 60}],
@@ -142,6 +144,22 @@ const CRANE := {
 			[0.31, {spin = -360, air = 0.30, hy = 0.05, raz = -76, rr = 0.6, rh = 1.7, baz = -84, bel = 40, cyaw = -30, hyaw = -10, cpit = -24, laz = 84, lr = 0.6, lh = 1.7, lfl = 0.15, rfl = 0.35, rfz = -0.2}],
 			[0.44, {air = 0, hy = -0.28, lfl = 0, rfl = 0, lfz = 0.35, rfz = -0.35, cpit = 6}],
 			[0.74, {rest = 1}]]},
+		grab = {dur = 0.96, cancel = 0.90, grab = [0.29, 0.40, 1.65], hits = [], go = [0.10, 0.34, 1.3], track = 0.24, sfx = "swing1", keys = [
+			[0.0, {raz = -92, rr = 0.46, rh = 1.0, baz = -150, bel = -16, l2h = 0, laz = 60, lr = 0.32, lh = 1.15, cyaw = 34, hyaw = 16, hy = -0.20, cpit = 6}],
+			[0.15, {laz = 84, lr = 0.36, lh = 1.05, cyaw = 48, hyaw = 26, hy = -0.32, cpit = 14, lfl = 0.12, lfz = 0.36, rfz = -0.3}],
+			[0.30, {laz = 4, lr = 0.72, lh = 1.38, cyaw = -42, hyaw = -26, hy = -0.22, hz = 0.18, cpit = 12, lfl = 0, lfz = 0.64, rfz = -0.36}],
+			[0.42, {laz = -24, lr = 0.52, lh = 1.24, cyaw = -58, hy = -0.30}],
+			[0.60, {laz = -50, lr = 0.36, lh = 1.0, cyaw = -46, cpit = 24, hy = -0.34, rfz = 0.1, rfl = 0.06}],
+			[0.96, {rest = 1}]]},
+		throw = {dur = 1.22, cancel = 1.08, exec = [[0.20, 25, "light"], [0.70, 70, "knock"]], carry = 1.02, turn = [0.26, 0.68, 340], hits = [], sfx = "swing_heavy", keys = [
+			[0.0, {laz = -4, lr = 0.66, lh = 1.36, raz = -95, rr = 0.50, rh = 1.05, baz = -150, bel = -10, l2h = 0, cyaw = -34, hyaw = -20, hy = -0.20, cpit = 8, lfz = 0.4, rfz = -0.3}],
+			[0.11, {lr = 0.46, lh = 1.30, cyaw = -8, hyaw = 4, hy = -0.12, rfl = 0.3, rfz = 0.05}],
+			[0.20, {rfl = 0.72, rfz = 0.46, hy = -0.04, cpit = -10, lr = 0.40}],
+			[0.32, {rfl = 0.05, rfz = 0.18, hy = -0.32, cpit = 14, lr = 0.62, laz = 8, cyaw = 14, raz = -110, rr = 0.60, rh = 1.2, crol = -10}],
+			[0.54, {hy = -0.26, crol = -16, cpit = 4, lfl = 0.10, raz = -104, baz = -120, bel = 10}],
+			[0.70, {laz = -34, lr = 0.72, lh = 1.15, cyaw = -58, hyaw = -30, hy = -0.42, cpit = 30, crol = 8, lfl = 0, lfz = 0.62, rfz = -0.4}],
+			[0.84, {laz = -96, lr = 0.60, lh = 0.95, cyaw = -76, raz = -140, baz = -190, bel = 24}],
+			[1.22, {rest = 1}]]},
 		execute = {dur = 2.05, cancel = 2.0, exec = [[0.36, 90, "light"], [0.80, 90, "light"], [1.32, 260, "knock"]], hits = [], go = [0.2, 0.36, 0.5], sfx = "swing_heavy", keys = [
 			[0.0, {raz = -84, rr = 0.36, rh = 1.25, baz = 2, bel = 2, cyaw = -70, hyaw = -46, hy = -0.25}],
 			[0.26, {raz = -90, hz = -0.1}],
@@ -189,7 +207,7 @@ const RAKSHASA := {
 			[0.71, {rh = 0.74, bel = -24, cpit = 48, hy = -0.46}],
 			[0.98, {rh = 1.0, bel = 10, raz = 24, baz = 80, cpit = 22, hpit = 4, hy = -0.28, cyaw = 34, hyaw = 14}],
 			[1.42, {rest = 1}]]},
-		h1 = {dur = 1.55, cancel = 1.06, armor = true, hits = [[0.50, 0.66, 135, 30, "heavy"], [0.78, 0.92, 50, 10, "light"]], go = [0.38, 0.84, 3.2], sfx = "swing_heavy", quake = 0.3, keys = [
+		h1 = {dur = 1.55, cancel = 1.06, hold = 0.36, armor = true, hits = [[0.50, 0.66, 135, 30, "heavy"], [0.78, 0.92, 50, 10, "light"]], go = [0.38, 0.84, 3.2], sfx = "swing_heavy", quake = 0.3, keys = [
 			[0.0, {raz = -50, rr = 0.38, rh = 1.2, baz = -100, bel = 20, cyaw = -50, hyaw = -34, hy = -0.14, spin = 0}],
 			[0.34, {raz = -78, rr = 0.42, rh = 0.98, baz = -170, bel = -6, cyaw = -92, hyaw = -62, hy = -0.44, hz = -0.16, cpit = 26, crol = 14, lfz = 0.4, rfz = -0.4}],
 			[0.46, {raz = -82, hy = -0.46, lfl = 0.14, lfz = 0.5}],
@@ -199,7 +217,7 @@ const RAKSHASA := {
 			[0.96, {spin = 360, raz = 40, rr = 0.42, rh = 1.5, baz = 140, bel = 40, cyaw = 50, hyaw = 24, hy = -0.26, lfl = 0, lfz = 0.45, rfz = -0.3, rfl = 0}],
 			[1.18, {raz = 20, baz = 240, bel = 60, rh = 1.55, cyaw = 14, hy = -0.12}],
 			[1.55, {rest = 1}]]},
-		h2 = {dur = 1.22, cancel = 0.78, armor = true, hits = [[0.26, 0.43, 105, 22, "launch"]], go = [0.08, 0.36, 2.0], sfx = "swing_heavy", keys = [
+		h2 = {dur = 1.22, cancel = 0.78, hold = 0.15, armor = true, hits = [[0.26, 0.43, 105, 22, "launch"]], go = [0.08, 0.36, 2.0], sfx = "swing_heavy", keys = [
 			[0.0, {raz = -60, rr = 0.42, rh = 0.88, baz = -150, bel = -22, cyaw = -60, hyaw = -38, hy = -0.3, cpit = 24}],
 			[0.20, {raz = -66, rh = 0.80, bel = -26, hy = -0.46, cyaw = -78, hyaw = -48, cpit = 34, crol = 12, lfl = 0.1, lfz = 0.4}],
 			[0.33, {raz = -4, rr = 0.55, rh = 1.12, baz = 2, bel = 20, cyaw = 4, hyaw = 0, hy = -0.16, cpit = 4, crol = 0, lfz = 0.58, lfl = 0, hz = 0.18}],
@@ -207,7 +225,7 @@ const RAKSHASA := {
 			[0.58, {air = 0.30, bel = 165, rh = 1.8}],
 			[0.76, {air = 0, hy = -0.32, cpit = 20, rfl = 0, lfl = 0, lfz = 0.4, rfz = -0.36, bel = 270, rr = 0.46, rh = 1.05, raz = -20, cyaw = -16, hyaw = -10}],
 			[1.22, {rest = 1}]]},
-		h3 = {dur = 1.6, cancel = 1.10, armor = true, hits = [[0.18, 0.34, 50, 10, "light"], [0.42, 0.56, 50, 10, "light"], [0.66, 0.84, 115, 24, "knock"]], go = [0.1, 0.76, 3.4], sfx = "swing_heavy", quake = 0.3, keys = [
+		h3 = {dur = 1.6, cancel = 1.10, hold = 0.08, armor = true, hits = [[0.18, 0.34, 50, 10, "light"], [0.42, 0.56, 50, 10, "light"], [0.66, 0.84, 115, 24, "knock"]], go = [0.1, 0.76, 3.4], sfx = "swing_heavy", quake = 0.3, keys = [
 			[0.0, {raz = -50, rr = 0.42, rh = 1.15, baz = -120, bel = 6, cyaw = -54, hyaw = -30, hy = -0.22, spin = 0, cpit = 10}],
 			[0.15, {raz = -44, rr = 0.52, baz = -90, spin = 15, lfl = 0.12, hy = -0.32, cpit = 20}],
 			[0.36, {raz = -10, rr = 0.55, rh = 1.0, baz = -10, bel = -8, spin = 270, cyaw = -10, hyaw = -6, hy = -0.20, crol = 12, rfl = 0.16, lfl = 0, cpit = 10, look = 0.3}],
@@ -263,6 +281,21 @@ const RAKSHASA := {
 			[0.37, {rfl = 0, rfz = 0.3, lfz = -0.2, hy = -0.46, cpit = 34, rh = 1.0, crol = 0, l2h = 0, raz = -80, rr = 0.5, baz = -90, bel = 10, laz = 80, lr = 0.6, lh = 1.0}],
 			[0.52, {cpit = -20, hy = -0.30, rh = 1.3, lh = 1.4, bel = 30}],
 			[0.9, {rest = 1}]]},
+		grab = {dur = 1.04, cancel = 0.98, grab = [0.33, 0.45, 1.75], hits = [], go = [0.12, 0.38, 1.4], track = 0.28, sfx = "swing_heavy", keys = [
+			[0.0, {l2h = 0, raz = -96, rr = 0.46, rh = 0.95, baz = -150, bel = -8, laz = 70, lr = 0.40, lh = 1.2, cyaw = 30, hyaw = 16, hy = -0.2, cpit = 8}],
+			[0.18, {laz = 110, lr = 0.56, lh = 1.45, cyaw = 62, hyaw = 34, hy = -0.36, cpit = 12, crol = -8, lfl = 0.16, lfz = 0.4}],
+			[0.34, {laz = 6, lr = 0.74, lh = 1.40, cyaw = -36, hyaw = -22, hy = -0.26, hz = 0.2, cpit = 18, crol = 6, lfl = 0, lfz = 0.70, rfz = -0.4}],
+			[0.47, {laz = -34, lr = 0.56, lh = 1.10, cyaw = -62, hy = -0.36, cpit = 26}],
+			[0.68, {laz = -60, lr = 0.44, lh = 0.95, hy = -0.38}],
+			[1.04, {rest = 1}]]},
+		throw = {dur = 1.50, cancel = 1.34, exec = [[0.24, 20, "light"], [0.80, 90, "knock"]], carry = 1.0, turn = [0.34, 0.68, 180], lift = [[0.0, 0.0], [0.20, 0.0], [0.46, 0.85], [0.62, 0.95], [0.80, 0.0]], quake = 0.4, hits = [], sfx = "swing_heavy", keys = [
+			[0.0, {l2h = 0, laz = 0, lr = 0.66, lh = 1.38, raz = -96, rr = 0.50, rh = 0.95, baz = -150, bel = -8, cyaw = -30, hyaw = -16, hy = -0.24, cpit = 12, lfz = 0.5, rfz = -0.36}],
+			[0.16, {lr = 0.48, lh = 1.10, hy = -0.44, cpit = 26, cyaw = -20}],
+			[0.46, {lr = 0.50, lh = 2.05, hy = 0.0, cpit = -22, cyaw = 8, hyaw = 4, lfz = 0.24, rfz = -0.24, raz = -110, rh = 1.2, bel = 10}],
+			[0.64, {lh = 2.12, lr = 0.40, cpit = -30, hy = 0.02, lfl = 0.2, lfz = 0.3}],
+			[0.80, {lh = 0.70, lr = 0.74, laz = -4, cpit = 48, hpit = 10, hy = -0.50, cyaw = -30, lfl = 0, lfz = 0.68, rfz = -0.44}],
+			[0.98, {lh = 0.60, hy = -0.54}],
+			[1.50, {rest = 1}]]},
 		execute = {dur = 2.35, cancel = 2.3, exec = [[0.46, 90, "light"], [1.02, 90, "launch"], [1.66, 260, "knock"]], hits = [], go = [0.3, 0.46, 0.4], sfx = "swing_heavy", quake = 1.0, keys = [
 			[0.0, {raz = -50, rr = 0.40, rh = 1.25, baz = -120, bel = 24, cyaw = -58, hyaw = -36, hy = -0.16}],
 			[0.36, {raz = -62, baz = -156, cyaw = -78, hy = -0.24}],
@@ -281,7 +314,7 @@ const RAKSHASA := {
 ## Spins carry the blades around with the arms held wide, so left and right strike in turn.
 const SWALLOW := {
 	name = "YAN SHUANG", full = "Yan Shuang, the Frost Swallow", title = "The Frost Swallow", model = "swallow", weapon = "yan", dual = true, nimble = true, voice = 1.12, tint = Color(0.35, 1.0, 0.92), trail = Color(0.38, 0.80, 0.77),
-	hp = 920.0, qi = 100.0, run = 5.0, walk = 3.1, sprint = 7.2, blade = [0.09, 0.75], gap = 0.09, radius = 0.34, armor = false, cost_azure = 25.0, cost_crimson = 40.0,
+	hp = 890.0, qi = 100.0, run = 5.0, walk = 3.1, sprint = 7.2, blade = [0.09, 0.75], gap = 0.09, radius = 0.34, armor = false, cost_azure = 25.0, cost_crimson = 40.0,
 	stance = {hy = -0.13, hyaw = 26, cyaw = 30, cpit = 9, raz = -6, rr = 0.45, rh = 1.10, baz = 8, bel = 12, laz = 84, lr = 0.40, lh = 1.50, lbaz = 24, lbel = 34, lfx = 0.14, lfz = -0.24, lfy = 46, rfx = -0.12, rfz = 0.27, rfy = -6, look = 0.9},
 	guard = {hy = -0.17, hyaw = 6, cyaw = 4, cpit = 8, raz = 8, rr = 0.44, rh = 1.18, baz = 48, bel = 46, laz = -8, lr = 0.38, lh = 1.24, lbaz = -48, lbel = 46, lfx = 0.14, lfz = -0.24, rfx = -0.13, rfz = 0.28},
 	sprint_pose = {hy = -0.14, hpit = 18, cpit = 38, cyaw = 0, hyaw = 0, raz = -132, rr = 0.46, rh = 0.98, baz = -165, bel = 6, laz = 132, lr = 0.46, lh = 0.98, lbaz = 165, lbel = 6},
@@ -341,7 +374,7 @@ const SWALLOW := {
 			[0.52, {spin = 340, lh = 1.45, lbel = 20, air = 0.0, lfl = 0, lfz = -0.2, rfz = 0.3, hy = -0.16}],
 			[0.62, {spin = 372, laz = 40, lbaz = 20}],
 			[0.94, {rest = 1}]]},
-		h1 = {dur = 1.04, cancel = 0.66, hits = [[0.36, 0.51, 104, 23, "heavy", "b"]], go = [0.12, 0.44, 2.8], sfx = "swing_heavy", quake = 0.14, keys = [
+		h1 = {dur = 1.04, cancel = 0.66, hold = 0.12, hits = [[0.36, 0.51, 104, 23, "heavy", "b"]], go = [0.12, 0.44, 2.8], sfx = "swing_heavy", quake = 0.14, keys = [
 			[0.0, {raz = -50, rr = 0.44, rh = 0.95, baz = -140, bel = -20, both = 1, cyaw = 0, hyaw = 0, cpit = 20, hy = -0.34, spin = 0}],
 			[0.12, {raz = -64, rh = 0.88, baz = -165, both = 1, hy = -0.46, cpit = 30, lfz = -0.3, rfz = 0.3}],
 			[0.24, {air = 0.62, spin = 220, hy = 0.06, raz = -60, rr = 0.50, rh = 1.60, baz = -70, bel = 50, both = 1, cpit = -10, lfl = 0.45, rfl = 0.3, lfz = -0.15, rfz = 0.1, look = 0.3}],
@@ -350,7 +383,7 @@ const SWALLOW := {
 			[0.53, {raz = 28, rr = 0.46, rh = 0.76, baz = 66, bel = -26, both = 1, cpit = 44, hy = -0.46}],
 			[0.72, {raz = 20, rh = 1.0, baz = 100, bel = 10, both = 1, cpit = 22, hpit = 0, hy = -0.30}],
 			[1.04, {rest = 1}]]},
-		h2 = {dur = 1.06, cancel = 0.64, hits = [[0.15, 0.29, 26, 6, "light"], [0.36, 0.49, 66, 14, "launch", "b"]], go = [0.04, 0.44, 1.6], sfx = "swing_heavy", keys = [
+		h2 = {dur = 1.06, cancel = 0.64, hold = 0.07, hits = [[0.15, 0.29, 26, 6, "light"], [0.36, 0.49, 66, 14, "launch", "b"]], go = [0.04, 0.44, 1.6], sfx = "swing_heavy", keys = [
 			[0.0, {spin = -30, raz = -84, rr = 0.52, rh = 0.80, baz = -96, bel = -10, laz = 84, lr = 0.50, lh = 0.90, lbaz = 110, lbel = -6, cyaw = -10, hyaw = -10, hy = -0.44, cpit = 24}],
 			[0.10, {spin = 20, hy = -0.56, lfz = -0.1, lfx = 0.3}],
 			[0.21, {spin = 92, rr = 0.60, rh = 0.66, baz = -88, bel = -10, hy = -0.58}],
@@ -360,7 +393,7 @@ const SWALLOW := {
 			[0.62, {air = 0.40, bel = 150, both = 1, flip = -40}],
 			[0.80, {air = 0, flip = -360, hy = -0.34, cpit = 22, rfl = 0, lfl = 0, rfz = 0.32, lfz = -0.3, raz = -60, rr = 0.46, rh = 1.05, baz = -100, bel = 10, both = 1}],
 			[1.06, {rest = 1}]]},
-		h3 = {dur = 1.36, cancel = 0.96, hits = [[0.12, 0.27, 28, 6, "light", "b"], [0.32, 0.47, 28, 6, "light", "b"], [0.66, 0.82, 94, 19, "knock", "b"]], go = [0.04, 0.78, 4.0], sfx = "swing2", quake = 0.14, keys = [
+		h3 = {dur = 1.36, cancel = 0.96, hold = 0.55, hits = [[0.12, 0.27, 28, 6, "light", "b"], [0.32, 0.47, 28, 6, "light", "b"], [0.66, 0.82, 94, 19, "knock", "b"]], go = [0.04, 0.78, 4.0], sfx = "swing2", quake = 0.14, keys = [
 			[0.0, {spin = -20, raz = -80, rr = 0.50, rh = 1.10, baz = -96, bel = 0, both = 1, cyaw = 0, hyaw = 0, hy = -0.36, cpit = 16, tilt = 0}],
 			[0.12, {spin = 40, tilt = 30, air = 0.14, rr = 0.60, baz = -88, both = 1, hy = -0.04, lfl = 0.3, rfl = 0.1, look = 0.2}],
 			[0.28, {spin = 250, tilt = 62, air = 0.46, hpit = 0, lfl = 0.55, lfx = 0.40, rfl = 0.40, rfx = -0.35, lfz = -0.2, rfz = -0.2, rh = 1.3, both = 1, cpit = 4}],
@@ -415,6 +448,22 @@ const SWALLOW := {
 			[0.36, {spin = 360, air = 0, raz = -92, rr = 0.60, rh = 1.25, baz = -100, bel = 6, both = 1, hy = -0.44, cpit = 16, lfl = 0, rfl = 0, rfz = 0.4, lfz = -0.4}],
 			[0.50, {rh = 1.35, bel = 24, both = 1, cpit = -16, hy = -0.30}],
 			[0.86, {rest = 1}]]},
+		grab = {dur = 0.92, cancel = 0.86, grab = [0.27, 0.38, 1.62], hits = [], go = [0.08, 0.32, 1.35], track = 0.22, sfx = "swing2", keys = [
+			[0.0, {raz = -70, rr = 0.46, rh = 1.2, baz = -80, bel = 0, both = 1, cyaw = 0, hyaw = 0, hy = -0.24, cpit = 10, spin = 0}],
+			[0.14, {raz = -98, rr = 0.58, rh = 1.35, baz = -70, bel = 6, both = 1, hy = -0.36, cpit = -4, rfl = 0.12, rfz = 0.36}],
+			[0.28, {raz = -14, rr = 0.62, rh = 1.34, baz = 34, bel = 4, both = 1, hy = -0.20, hz = 0.18, cpit = 16, rfl = 0, rfz = 0.62, lfz = -0.36}],
+			[0.40, {raz = 14, rr = 0.46, rh = 1.2, baz = 80, both = 1, hy = -0.30, cpit = 24}],
+			[0.58, {raz = 26, baz = 110, rh = 1.0, both = 1, hy = -0.34}],
+			[0.92, {rest = 1}]]},
+		throw = {dur = 1.24, cancel = 1.10, exec = [[0.16, 18, "light"], [0.40, 18, "light"], [0.78, 55, "knock"]], carry = 1.0, turn = [0.18, 0.66, 540], hits = [], sfx = "swing_heavy", keys = [
+			[0.0, {raz = -16, rr = 0.60, rh = 1.34, baz = 36, bel = 4, both = 1, cyaw = 0, hyaw = 0, hy = -0.22, cpit = 12, rfz = 0.4, lfz = -0.3}],
+			[0.14, {rr = 0.42, rh = 1.25, both = 1, hy = -0.36, cpit = 20}],
+			[0.30, {rr = 0.60, rh = 1.40, both = 1, hy = -0.10, cpit = -12, crol = 14, lfl = 0.14, lfz = -0.1}],
+			[0.50, {crol = -14, cpit = -16, lfl = 0.02, rfl = 0.14, rfz = 0.2}],
+			[0.66, {crol = 0, rfl = 0.45, rfz = 0.05, hy = -0.12, raz = -40, rr = 0.50, baz = -20, both = 1, cpit = 4}],
+			[0.78, {rfl = 0.92, rfz = 0.84, rfx = -0.04, hpit = -14, cpit = -28, hy = 0.0, raz = -86, rr = 0.58, rh = 1.3, baz = -110, bel = 14, both = 1}],
+			[0.92, {rfl = 0.3, rfz = 0.5, rfx = -0.12, hpit = 0, cpit = 6, hy = -0.26}],
+			[1.24, {rest = 1}]]},
 		execute = {dur = 2.25, cancel = 2.2, exec = [[0.40, 45, "light"], [0.58, 45, "light"], [0.92, 80, "launch"], [1.62, 260, "knock"]], hits = [], go = [0.3, 0.46, 0.4], sfx = "swing_heavy", quake = 0.7, keys = [
 			[0.0, {raz = -50, rr = 0.40, rh = 1.30, baz = -60, bel = 30, laz = 50, lr = 0.40, lh = 1.40, lbaz = 60, lbel = 30, cyaw = 0, hyaw = 0, hy = -0.20, spin = 0}],
 			[0.30, {raz = -60, rr = 0.34, baz = 0, bel = 0, cyaw = -36, hyaw = -16}],
@@ -446,6 +495,7 @@ const REACT := {
 	broken = {dur = 2.3, keys = [[0.0, {}], [0.08, {raz = -100, rr = 0.55, rh = 1.5, baz = -110, bel = 30, cyaw = -40, cpit = -24, hz = -0.14, laz = 90, lr = 0.6, lh = 1.4, l2h = 0}], [0.40, {raz = -70, rr = 0.42, rh = 0.70, baz = -30, bel = -48, cyaw = -10, cpit = 36, hpit = 12, hy = -0.44, hz = -0.05, laz = 30, lr = 0.34, lh = 0.75, rfz = -0.4, look = 0.3}], [1.0, {cpit = 30, hy = -0.42}], [1.9, {cpit = 36, hy = -0.44}], [2.3, {cpit = 6, hpit = 0, hy = -0.1, rh = 1.0, bel = 10, look = 0.9}]]},
 	veiled = {dur = 1.05, keys = [[0.0, {}], [0.12, {cpit = 30, hpit = 10, hz = 0.12, hy = -0.22, cyaw = 14, lfz = 0.44, look = 0.0}], [0.6, {cpit = 22}], [1.05, {cpit = 6, hpit = 0, hz = 0, hy = -0.08, look = 0.9}]]},
 	held = {dur = 3.0, keys = [[0.0, {}], [0.2, {cpit = 30, hpit = 10, hy = -0.36, rh = 0.72, bel = -40, raz = -70, l2h = 0, laz = 30, lr = 0.35, lh = 0.8, look = 0.3}], [3.0, {}]]},
+	grabbed = {dur = 3.0, keys = [[0.0, {}], [0.10, {cpit = -16, hpit = -8, hy = -0.04, hyaw = 0, cyaw = 0, laz = 34, lr = 0.50, lh = 1.40, l2h = 0, raz = -88, rr = 0.55, rh = 1.2, baz = -110, bel = -20, lfl = 0.10, lfz = 0.26, rfz = 0.20, look = 0.2}], [0.30, {crol = 16, cyaw = 18, laz = 70, lh = 1.6, rfl = 0.24, rfz = -0.05, raz = -70}], [0.52, {crol = -14, cyaw = -20, laz = 30, rfl = 0.04, lfl = 0.28, lfz = 0.4, raz = -110, rh = 1.45}], [0.80, {crol = 8, cyaw = 10, lfl = 0.08}], [3.0, {}]]},
 	parry_b = {dur = 0.34, keys = [[0.0, {raz = 30, rr = 0.46, rh = 1.3, baz = 110, bel = 10, cyaw = 34, hyaw = 14, hy = -0.16}], [0.06, {raz = -60, rr = 0.56, rh = 1.15, baz = -50, bel = 40, cyaw = -44, hyaw = -24, cpit = 12, crol = 10, hy = -0.28, hz = 0.08}], [0.18, {raz = -80, baz = -130, bel = 20, rh = 1.1}], [0.34, {baz = -180, bel = 10}]]},
 	parry_c = {dur = 0.40, keys = [[0.0, {spin = 0, raz = 20, rr = 0.4, rh = 1.3, baz = 100, bel = 60, cyaw = 30, hy = -0.14}], [0.07, {spin = -70, raz = -30, rr = 0.52, rh = 1.6, baz = 30, bel = 70, cyaw = 0, hy = -0.06, cpit = -6, rfl = 0.12}], [0.22, {spin = -300, raz = -60, baz = -60, bel = 20, rh = 1.3, laz = 100, lr = 0.55, hy = -0.16, rfl = 0}], [0.40, {spin = -360, raz = -88, baz = -140, cyaw = -50, hyaw = -28, hy = -0.22}]]},
 	blockstun_b = {dur = 0.30, keys = [[0.0, {raz = -34, rr = 0.46, rh = 1.05, baz = 30, bel = 60}], [0.05, {hz = -0.16, cpit = 8, hy = -0.36, raz = -56, rh = 1.0, rr = 0.4, cyaw = -46, hyaw = -30, crol = 12, rfz = -0.44}], [0.30, {hz = 0, cpit = 8, crol = 0, raz = -20, rh = 1.2, rr = 0.46, hy = -0.16, cyaw = -26}]]},

@@ -20,6 +20,9 @@ func _ready() -> void:
 	_sub = Label.new(); _sub.position = Vector2(72, 216); _sub.add_theme_font_size_override("font_size", 20); _sub.add_theme_color_override("font_color", Color(1.0, 0.62, 0.42)); _sub.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8)); _sub.add_theme_constant_override("outline_size", 5); add_child(_sub)
 	open_main()
 func _clear() -> void:
+	_box.position.y = 272
+	_wipe()
+func _wipe() -> void:
 	for c in _box.get_children(): _box.remove_child(c); c.queue_free()
 	visible = true
 func _btn(t: String, cb: Callable) -> Button:
@@ -96,7 +99,8 @@ func close_controls() -> void:
 	if _paused: _pause_text()
 	for b in _box.get_children(): if b.text == "Controls": b.grab_focus()
 func _pause_text() -> void:
-	_sub.text = "%s move   %s light   %s heavy   %s guard/parry\n%s dodge   %s jump   %s edge   %s surge\n%s skill 1   %s skill 2   %s execute" % [Binds.move_hint(), Binds.hint("light"), Binds.hint("heavy"), Binds.hint("guard"), Binds.hint("dodge"), Binds.hint("jump"), Binds.hint("edge"), Binds.hint("surge"), Binds.hint("azure"), Binds.hint("crimson"), Binds.hint("execute")]
+	_box.position.y = 304 # below three lines of help
+	_sub.text = "%s move   %s light   %s heavy   %s guard/parry\n%s dodge   %s jump   %s edge   %s surge\n%s skill 1   %s skill 2   %s grab / execute" % [Binds.move_hint(), Binds.hint("light"), Binds.hint("heavy"), Binds.hint("guard"), Binds.hint("dodge"), Binds.hint("jump"), Binds.hint("edge"), Binds.hint("surge"), Binds.hint("azure"), Binds.hint("crimson"), Binds.hint("execute")]
 func _unhandled_input(e: InputEvent) -> void:
 	if controls != null:
 		if e.is_action_pressed("ui_cancel") or Binds.hit(e, "pause"): close_controls(); get_viewport().set_input_as_handled()

@@ -22,7 +22,7 @@ Open `project.godot` in Godot 4.7 and press F5.
 | Special skill 1 (blue) / 2 (red) | hold RMB + F / hold RMB + LMB | hold LB + Y / hold LB + X |
 | Phantom Edge | Ctrl | RT |
 | Power Surge (needs the full gold bar) | Q | LT |
-| Execute a broken opponent | E (or heavy) | B |
+| Grab / execute a broken opponent | E | B |
 | Pause, attack timings, training dummy, fullscreen | Esc, F1, F2, F11 | Start |
 
 The layout follows Phantom Blade Zero's PC and Xbox defaults. These are the defaults. **Controls**, in the main and pause menus, rebinds any of them. The gamepad column applies to every pad.
@@ -31,6 +31,9 @@ If an input is already used, the two actions swap. Esc always pauses. Choices ar
 **Rules.** Blocking and skills spend Qi (blue bar); at zero your guard breaks and a heavy attack executes you.
 Blue glint: parry or dodge. Red glint: dodge only. Doing either perfectly is a Veilstep: you reappear behind the attacker.
 Dodging or guarding interrupts your own attack at any point except the blow itself, and the combo carries on afterwards.
+Every parry needs its own press: hold guard after one and the next hit is only blocked. For 0.8 s after a parry the window for the next is a little wider.
+A **grab** goes through guard and parry, and loses to a dodge, a jump or any attack. Two grabs push each other off.
+**Hold heavy** to keep the blow back for up to about half a second and catch an early parry. Guard or dodge calls it off.
 Two equal blows that meet clash. Hits, parries and Veilsteps fill the gold bar; a Power Surge makes you faster and cuts through guards for 7 seconds.
 
 ## Where to tune
@@ -40,6 +43,7 @@ Two equal blows that meet clash. Hits, parries and Veilsteps fill the gold bar; 
 - `scripts/brain.gd`: CPU behaviour. `scripts/materials.gd`: fighter colours and surfaces. `scripts/arena.gd`: light, fog, quality presets
 
 ## Checks (Git Bash, from this folder)
+- `-- --input only=depth`: grabs, held heavies and single-press parries. `-- --sim turtle=1 a=0 b=1 s2=.6 rounds=6`: a bot that only sits and parries against the CPU; it should lose
 - `bash tools/sim.sh "1 .5 .5 10" "2 .5 .5 10"`: CPU vs CPU balance (seed, skill 1, skill 2, rounds)
 - `bash tools/sheet.sh crane:l1,l2,h1:out`: pose sheet of any moves, saved to `shots/out.png`
 - `bash tools/reel.sh "who=crane seq=light,light,heavy out=name"`: filmstrip of real in-game motion

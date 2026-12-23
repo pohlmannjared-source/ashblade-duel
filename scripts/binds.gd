@@ -1,7 +1,7 @@
 class_name Binds extends RefCounted
 ## Player controls, laid out by default like Phantom Blade Zero. Every action has three slots: keyboard/mouse, alternative keyboard/mouse, gamepad.
 ## A slot is "" (empty) or a letter and a code: k = physical key, m = mouse button, b = pad button, a / n = pad axis pushed positive / negative.
-const NAMES := {forward = "Move forward", back = "Move back", left = "Move left", right = "Move right", light = "Light attack", heavy = "Heavy attack", guard = "Guard  (tap late = parry)", dodge = "Dodge  (hold = sprint)", sprint = "Sprint only", jump = "Jump", edge = "Phantom Edge", surge = "Power Surge", execute = "Execute", azure = "Special skill 1  (guard + heavy)", crimson = "Special skill 2  (guard + light)", pause = "Pause", dummy = "Training dummy mode", debug = "Attack timings", fullscreen = "Fullscreen"}
+const NAMES := {forward = "Move forward", back = "Move back", left = "Move left", right = "Move right", light = "Light attack", heavy = "Heavy attack", guard = "Guard  (tap late = parry)", dodge = "Dodge  (hold = sprint)", sprint = "Sprint only", jump = "Jump", edge = "Phantom Edge", surge = "Power Surge", execute = "Grab  (a broken foe: execute)", azure = "Special skill 1  (guard + heavy)", crimson = "Special skill 2  (guard + light)", pause = "Pause", dummy = "Training dummy mode", debug = "Attack timings", fullscreen = "Fullscreen"}
 const PRESSES := ["light", "heavy", "dodge", "jump", "azure", "crimson", "edge", "surge", "execute"]
 const LAYOUT := 2
 const ESC := "k%d" % KEY_ESCAPE

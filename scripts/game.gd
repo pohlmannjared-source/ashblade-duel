@@ -99,7 +99,7 @@ func start_match(m: String) -> void:
 		if h2.device == 0: h.device = -2 # keyboard only
 	elif m == "online": f2.brain = Brain.new()
 	else:
-		var c := Brain.Cpu.new(); c.skill = [0.15, 0.5, 0.92][diff]; c.passive = training and dummy_mode == "stand"; f2.brain = c
+		var c := Brain.Cpu.new(); c.skill = [0.15, 0.5, 0.92][diff]; c.passive = training and dummy_mode != "fight"; c.block = training and dummy_mode == "guard"; f2.brain = c
 	begin_round()
 
 func begin_round() -> void:
@@ -244,7 +244,7 @@ func _camera(dt: float) -> void:
 
 func _unhandled_input(e: InputEvent) -> void:
 	if Binds.hit(e, "debug"): hud.debug = not hud.debug
-	if Binds.hit(e, "dummy") and training: dummy_mode = "fight" if dummy_mode == "stand" else "stand"; f2.brain.passive = dummy_mode == "stand"
+	if Binds.hit(e, "dummy") and training: dummy_mode = {stand = "guard", guard = "fight", fight = "stand"}[dummy_mode]; f2.brain.passive = dummy_mode != "fight"; f2.brain.block = dummy_mode == "guard"
 	if Binds.hit(e, "fullscreen"): DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN)
 	if Binds.hit(e, "pause") and phase != "menu": _menu.toggle_pause()
 

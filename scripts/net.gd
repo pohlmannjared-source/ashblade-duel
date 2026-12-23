@@ -4,7 +4,7 @@ class_name Net extends Node
 ## what happened, on their own screen, so a parry that looks right is right whatever the lag. The result goes back as an event.
 signal changed
 const PORT := 27800
-const PROTO := 2
+const PROTO := 3
 const JOIN_TIMEOUT := 8.0
 static var rec: Variant = null      ## while a blow is being decided: the effects to replay on the other PC
 
@@ -190,6 +190,9 @@ func _apply(e: Dictionary) -> void:
 	if e.stop > 0.0: me.stop = e.stop; foe.stop = e.stop
 	if not e.has("st"): return
 	if e.st == Fighter.S.DEAD: me._die(foe); return
+	if e.st == Fighter.S.EXEC: # our grab caught them
+		if me.st != Fighter.S.HELD: me.enter_throw()
+		return
 	if me.st in [Fighter.S.VEIL, Fighter.S.EXEC]: return
 	if e.react == "clash" and _now() - me.clashed < 0.35: return
 	if e.st == Fighter.S.HELD: me.react = "held"; me._enter(Fighter.S.HELD, 0.12); me.vel = Vector3.ZERO; me.yaw = e.yaw; me.air = 0.0; me.vy = 0.0
