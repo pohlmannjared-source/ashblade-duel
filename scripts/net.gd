@@ -4,7 +4,7 @@ class_name Net extends Node
 ## what happened, on their own screen, so a parry that looks right is right whatever the lag. The result goes back as an event.
 signal changed
 const PORT := 27800
-const PROTO := 3
+const PROTO := 6
 const JOIN_TIMEOUT := 8.0
 static var rec: Variant = null      ## while a blow is being decided: the effects to replay on the other PC
 
@@ -15,6 +15,8 @@ var state := ""                     ## "" | hosting | joining | linked
 var note := ""                      ## what went wrong, for the menu
 var died := false
 var foe_pick := 0                   ## the fighter the other player chose
+var foe_hover := 0                  ## the tile their cursor is on, which can also be the random one
+var foe_locked := false
 var port := PORT
 var lag := 0.0                      ## testing only: one-way delay, jitter (seconds) and loss (0..1) added to what we send
 var jitter := 0.0
@@ -131,7 +133,13 @@ func _got(m: Array) -> void:
 		"no": _lost("You and the host have different versions of the game. Use the same copy on both PCs.")
 		"ok": state = "linked"; _foe(m[1]); changed.emit()
 		"pick":
-			_foe(m[1]); game._menu.foe_changed()
+			if on: return
+			foe_hover = clampi(int(m[1]), 0, SelectScreen.RND); foe_locked = bool(m[2])
+			if foe_hover < Moves.ROSTER.size(): foe_pick = foe_hover
+			else: foe_locked = false
+			game._menu.foe_changed()
+		"set":
+			if not host and not on: _foe(m[1]); game._menu.settle(foe_pick, clampi(int(m[2]), 0, Moves.ROSTER.size() - 1))
 		"go":
 			if not host: _key = m[1]; _foe(m[2]); game.pick = clampi(int(m[3]), 0, Moves.ROSTER.size() - 1); on = true; game._menu.close_for_duel(); game.start_match("online")
 		"round":
@@ -153,13 +161,15 @@ func _got(m: Array) -> void:
 func start() -> void:
 	if not host or state != "linked": return
 	_key += 1; on = true; _send(["go", _key, game.pick, foe_pick], true); game._menu.close_for_duel(); game.start_match("online")
-func set_pick() -> void:
-	if state == "linked": _send(["pick", game.pick], true); game.recast()
-func _foe(i: Variant) -> void: foe_pick = clampi(int(i), 0, Moves.ROSTER.size() - 1)
+## Where our cursor is on the select screen, and whether we have chosen
+func set_pick(tile: int, locked: bool) -> void: if state == "linked": _send(["pick", tile, locked], true)
+## Both have chosen: the host fixes the picks before the versus splash, so a late change of mind cannot split the two PCs
+func send_set() -> void: _send(["set", game.pick, foe_pick], true)
+func _foe(i: Variant) -> void: foe_pick = clampi(int(i), 0, Moves.ROSTER.size() - 1); foe_hover = foe_pick; foe_locked = false
 func next_round() -> void: _key += 1; _send(["round", _key, game.round_n], true)
 func end_match() -> void: _send(["end"], true)
 func back_to_lobby() -> void: _send(["lobby"], true); _to_lobby()
-func _to_lobby() -> void: on = false; game.quit_to_menu(true); game._menu.open_online()
+func _to_lobby() -> void: on = false; foe_hover = foe_pick; foe_locked = false; game.quit_to_menu(true); game._menu.open_online()
 func _ko(host_won: bool) -> void:
 	if game.phase != "fight": return
 	_send(["ko", _key, host_won], true); game.do_ko(game.f1 if host_won else game.f2)
@@ -170,12 +180,12 @@ func begin(p: Fighter) -> void:
 	if not on: return
 	_depth += 1
 	if _depth > 1: return
-	rec = []; _before = {qi = p.qi, es = p.essence, hp = p.hp, sq = p.seq, cb = p.combo}; p.stop = 0.0
+	rec = []; _before = {qi = p.qi, es = p.essence, hp = p.hp, sq = p.seq, cb = p.combo, pw = p.power}; p.stop = 0.0
 func commit(p: Fighter) -> void:
 	if not on or _depth == 0: return
 	_depth -= 1
 	if _depth > 0: return
-	var e := {fx = rec, dq = p.qi - _before.qi, de = p.essence - _before.es, dh = p.hp - _before.hp, stop = p.stop, cb = p.combo - _before.cb, ct = p.combo_t, hits = p.hit_i.keys().filter(func(k): return k is int), move = p.move}
+	var e := {fx = rec, dq = p.qi - _before.qi, de = p.essence - _before.es, dh = p.hp - _before.hp, dp = p.power - _before.pw, stop = p.stop, cb = p.combo - _before.cb, ct = p.combo_t, hits = p.hit_i.keys().filter(func(k): return k is int), move = p.move}
 	rec = null; _sent += 1; _need_res = _sent
 	if p.seq != _before.sq: e.st = p.st; e.react = p.react; e.vel = p.vel; e.yaw = p.yaw; e.pos = p.position; _need_state = _sent
 	_send(["e", _sent, _key, e], true)
@@ -183,7 +193,8 @@ func _apply(e: Dictionary) -> void:
 	var me: Fighter = game.f1; var foe: Fighter = game.f2
 	for x: Array in e.fx: _replay(x[0], x[1])
 	if me.st == Fighter.S.DEAD: return
-	me.qi = clampf(me.qi + e.dq, 0.0, me.d.qi); me.essence = clampf(me.essence + e.de, 0.0, 100.0); me.hp += e.dh
+	me.qi = clampf(me.qi + e.dq, 0.0, me.d.qi); me.essence = clampf(me.essence + e.de, 0.0, 100.0); me.hp += e.dh; me.power = clampf(me.power + e.dp, 0.0, 100.0)
+	if e.dp > 0.0: me._cool = 3.5
 	if e.cb != 0: me.combo += e.cb; me.combo_t = e.ct
 	if me.st == Fighter.S.ATTACK and me.move == e.move: for k in e.hits: me.hit_i[k] = true
 	if e.dh < 0.0: me.glow = Color(1, 0.75, 0.62, 0.35); me.combo_t = 0.5

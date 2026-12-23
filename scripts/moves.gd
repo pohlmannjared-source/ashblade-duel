@@ -2,13 +2,15 @@ class_name Moves
 ## THE TUNING FILE. Every attack, its timing, damage and key poses.
 ## keys: [time, {channel: value}] - channels are described in rig.gd; anything left out carries over from the key before.
 ##       {rest = 1} returns every channel to the stance, going the short way round. Give every move one, so nothing ends frozen.
-## hits: [start, end, damage, qi_damage, kind, limb]   kind: light | heavy | launch | knock   limb: leave out for the blade, "lf" / "rf" for a kick,
+## hits: [start, end, damage, qi_damage, kind, limb]   kind: light | heavy | launch | knock   | hook (pulls in)   limb: leave out for the blade or right fist, "lf" / "rf" for a kick or knee, "body" for a shoulder,
 ##       "l" for the left-hand blade, "b" for whichever of the two arrives first
 ## both = 1 in a key mirrors the right arm and blade onto the left
 ## side: [start, end, metres] sideways travel (+ = own left).  aerial: upward speed when used in the air.  plunge: when an aerial move drops
 ## go:   [start, end, metres] forward travel.  cancel: when the next chained move may start.  type: normal | azure | crimson
 ## azure = must be parried or dodged, crimson = can only be dodged. Doing it perfectly triggers a Veilstep.
-## surge = when the Power Surge bursts.
+## low: [start, end] ducks under high swings.  drink: when the gourd takes effect.  prop: [start, end] when the left hand holds it.  boom: when a blast goes off
+## near: how close the move carries its user (default: the fighter's own).  follow: [start, end] when a throw can be continued with light or heavy
+## surge = when the Power Surge bursts.  show / lock: poses for the select screen. style and rate (speed, power, reach) are shown there too.
 ## hold: where a heavy attack waits while the button stays down.  grab: [start, end, reach], ignores guard and parry; success plays "throw":
 ## exec = its blows, carry = how far in front the victim is held, turn: [start, end, degrees], lift: [time, height] points for the victim
 
@@ -18,6 +20,20 @@ const CRANE := {
 	stance = {hy = -0.07, hyaw = -28, cyaw = -34, cpit = 4, raz = -52, rr = 0.40, rh = 1.02, baz = 6, bel = 10, laz = 22, lr = 0.34, lh = 1.27, lfx = 0.12, lfz = 0.24, lfy = 6, rfx = -0.15, rfz = -0.24, rfy = -48, look = 0.9},
 	guard = {hy = -0.13, hyaw = -18, cyaw = -20, cpit = 6, raz = -8, rr = 0.46, rh = 1.22, baz = 62, bel = 42, laz = 30, lr = 0.40, lh = 1.36, lfx = 0.13, lfz = 0.28, rfx = -0.15, rfz = -0.26, rfy = -45},
 	sprint_pose = {hy = -0.10, hpit = 16, cpit = 34, cyaw = -10, hyaw = 0, raz = -128, rr = 0.42, rh = 0.92, baz = -168, bel = -8, laz = 120, lr = 0.40, lh = 0.95},
+	style = "Long sword.  Reach and kicks", rate = [0.7, 0.6, 0.9],
+	show = {keys = [ # on the select screen: a turning leap, a figure eight, blade low and sword fingers raised
+		[0.0, {spin = -330, air = 0.42, raz = -84, rr = 0.56, rh = 1.3, baz = -92, bel = 8, laz = 84, lr = 0.52, lh = 1.4, cyaw = 0, hyaw = 0, hy = 0.02, lfl = 0.35, rfl = 0.45, lfz = -0.1, look = 0}],
+		[0.40, {spin = 0, air = 0, lfl = 0, rfl = 0, hy = -0.36, cpit = 16, raz = -100, rh = 1.0, baz = -140, bel = -12, lfz = 0.36, rfz = -0.36, cyaw = -30}],
+		[0.62, {raz = -6, rr = 0.60, rh = 1.28, baz = 8, bel = 16, cyaw = 12, hy = -0.20, cpit = 4, look = 0.6}],
+		[0.84, {raz = 40, rr = 0.42, rh = 1.55, baz = 130, bel = 46, cyaw = 36, crol = -8}],
+		[1.08, {raz = -20, rr = 0.42, rh = 1.62, baz = 236, bel = 44, cyaw = 4, crol = 0}],
+		[1.55, {raz = -60, rr = 0.46, rh = 0.98, baz = 292, bel = -24, cyaw = -24, hyaw = -14, hy = -0.07, cpit = -2, laz = 8, lr = 0.44, lh = 1.44, lfz = 0.20, rfz = -0.20, look = 0.9}]]},
+	lock = {keys = [
+		[0.0, {raz = -84, rr = 0.42, rh = 1.1, baz = -60, bel = 0, cyaw = -58, hyaw = -34, hy = -0.26, cpit = 10}],
+		[0.12, {raz = -92, cyaw = -70, hy = -0.32, lfl = 0.1, lfz = 0.4}],
+		[0.28, {raz = -2, rr = 0.72, rh = 1.36, baz = 12, bel = 10, cyaw = 26, hyaw = 14, hy = -0.26, hz = 0.12, cpit = 8, lfl = 0, lfz = 0.56, laz = 140, lr = 0.5, lh = 1.3}],
+		[0.55, {raz = -4, rr = 0.68}],
+		[0.95, {raz = -14, rr = 0.46, rh = 1.36, baz = 70, bel = 52, cyaw = -8, hyaw = -6, hy = -0.16, hz = 0, laz = 26, lr = 0.40, lh = 1.40, lfz = 0.3}]]},
 	light = ["l1", "l2", "l3", "l4"], sprint_light = "l5", heavy = {neutral = "h1", early = "h2", late = "h3", sprint = "l5"},
 	moves = {
 		l1 = {dur = 0.66, cancel = 0.27, hits = [[0.10, 0.23, 45, 7, "light"]], go = [0.02, 0.2, 1.2], sfx = "swing1", keys = [
@@ -180,6 +196,20 @@ const RAKSHASA := {
 	stance = {hy = -0.08, hyaw = -22, cyaw = -26, cpit = 8, raz = -30, rr = 0.40, rh = 1.12, baz = -8, bel = 118, l2h = 1, laz = 20, lr = 0.4, lh = 1.0, lfx = 0.19, lfz = 0.24, lfy = 12, rfx = -0.21, rfz = -0.24, rfy = -48, look = 0.9},
 	guard = {hy = -0.17, hyaw = -16, cyaw = -22, cpit = 10, raz = -22, rr = 0.46, rh = 1.12, baz = 80, bel = 38, l2h = 1, lfx = 0.2, lfz = 0.30, rfx = -0.22, rfz = -0.28, rfy = -45},
 	sprint_pose = {hy = -0.14, hpit = 14, cpit = 28, cyaw = -30, hyaw = -10, raz = -92, rr = 0.42, rh = 0.88, baz = -160, bel = -12, l2h = 0, laz = 60, lr = 0.42, lh = 1.15},
+	style = "Great blade.  Slow and heavy", rate = [0.4, 1.0, 0.8],
+	show = {keys = [ # a full turn with the great blade, a slam, then up onto the shoulder
+		[0.0, {spin = -350, raz = -40, rr = 0.55, rh = 1.15, baz = -60, bel = 4, cyaw = -40, hyaw = -20, hy = -0.24, cpit = 12, l2h = 1, look = 0}],
+		[0.36, {spin = -90, raz = -10, baz = -10, cyaw = 0, hyaw = 0, hy = -0.12, crol = 10, lfl = 0.14}],
+		[0.58, {spin = 0, raz = -20, rr = 0.36, rh = 1.85, baz = -10, bel = 120, cpit = -20, crol = 0, hy = 0.0, lfl = 0.12, lfz = 0.2}],
+		[0.80, {raz = -4, rr = 0.60, rh = 0.95, baz = 4, bel = -14, cpit = 36, hy = -0.42, lfl = 0, lfz = 0.52, rfz = -0.38, look = 0.6}],
+		[1.02, {hy = -0.44, cpit = 34}],
+		[1.60, {raz = -26, rr = 0.42, rh = 1.16, baz = -14, bel = 112, cpit = -4, hy = -0.06, cyaw = -20, hyaw = -14, lfz = 0.26, rfz = -0.24, look = 0.9}]]},
+	lock = {keys = [
+		[0.0, {raz = -70, rr = 0.42, rh = 1.2, baz = -130, bel = 20, cyaw = -64, hyaw = -36, hy = -0.30, cpit = 14, l2h = 1}],
+		[0.16, {raz = -78, baz = -160, cyaw = -84, hy = -0.40, lfl = 0.16, lfz = 0.4}],
+		[0.36, {raz = 2, rr = 0.56, rh = 1.18, baz = 30, bel = 12, cyaw = 22, hyaw = 10, hy = -0.34, hz = 0.12, cpit = 16, lfl = 0, lfz = 0.60}],
+		[0.60, {raz = 6, baz = 36}],
+		[1.0, {raz = -16, rr = 0.46, rh = 1.18, baz = 74, bel = 44, cyaw = -12, hyaw = -10, hy = -0.20, hz = 0, cpit = 8, lfz = 0.32}]]},
 	light = ["l1", "l2", "l3"], sprint_light = "h2", heavy = {neutral = "h1", early = "h2", late = "h3", sprint = "h2"},
 	moves = {
 		l1 = {dur = 1.0, cancel = 0.48, hits = [[0.23, 0.40, 72, 14, "light"]], go = [0.1, 0.36, 1.7], sfx = "swing_heavy", keys = [
@@ -318,6 +348,19 @@ const SWALLOW := {
 	stance = {hy = -0.13, hyaw = 26, cyaw = 30, cpit = 9, raz = -6, rr = 0.45, rh = 1.10, baz = 8, bel = 12, laz = 84, lr = 0.40, lh = 1.50, lbaz = 24, lbel = 34, lfx = 0.14, lfz = -0.24, lfy = 46, rfx = -0.12, rfz = 0.27, rfy = -6, look = 0.9},
 	guard = {hy = -0.17, hyaw = 6, cyaw = 4, cpit = 8, raz = 8, rr = 0.44, rh = 1.18, baz = 48, bel = 46, laz = -8, lr = 0.38, lh = 1.24, lbaz = -48, lbel = 46, lfx = 0.14, lfz = -0.24, rfx = -0.13, rfz = 0.28},
 	sprint_pose = {hy = -0.14, hpit = 18, cpit = 38, cyaw = 0, hyaw = 0, raz = -132, rr = 0.46, rh = 0.98, baz = -165, bel = 6, laz = 132, lr = 0.46, lh = 0.98, lbaz = 165, lbel = 6},
+	style = "Twin sabers.  Fast, short reach", rate = [1.0, 0.5, 0.45],
+	show = {keys = [ # drops in spinning with both blades out, crosses them, opens like wings
+		[0.0, {spin = -700, air = 0.60, raz = -84, rr = 0.58, rh = 1.35, baz = -88, bel = 6, both = 1, cyaw = 0, hyaw = 0, hy = 0.04, lfl = 0.4, rfl = 0.45, lfz = 0.05, rfz = -0.1, look = 0}],
+		[0.46, {spin = 0, air = 0, lfl = 0, rfl = 0, hy = -0.48, cpit = 26, raz = -100, rr = 0.56, rh = 1.05, baz = -136, bel = 18, both = 1, lfx = 0.2, lfz = -0.40, rfz = 0.44}],
+		[0.72, {raz = 14, rr = 0.50, rh = 1.34, baz = 40, bel = 44, both = 1, hy = -0.26, cpit = 8, look = 0.6}],
+		[0.98, {raz = -76, rr = 0.55, rh = 1.44, baz = -100, bel = 30, both = 1, cpit = -14, hy = -0.10}],
+		[1.55, {raz = -26, rr = 0.46, rh = 1.04, baz = -30, bel = -28, laz = 78, lr = 0.44, lh = 1.52, lbaz = 30, lbel = 40, cyaw = 16, hyaw = 14, hy = -0.12, cpit = 2, lfz = -0.20, rfz = 0.24, look = 0.9}]]},
+	lock = {keys = [
+		[0.0, {raz = -88, rr = 0.50, rh = 1.5, baz = -120, bel = 34, both = 1, cyaw = 0, hyaw = 0, cpit = -12, hy = -0.12}],
+		[0.12, {raz = -96, both = 1, hy = -0.30, rfl = 0.1, rfz = 0.36}],
+		[0.28, {raz = 12, rr = 0.58, rh = 1.30, baz = 34, bel = 30, both = 1, cpit = 16, hy = -0.32, hz = 0.12, rfl = 0, rfz = 0.54}],
+		[0.55, {raz = 14, baz = 38, both = 1}],
+		[0.95, {raz = 4, rr = 0.44, rh = 1.26, baz = 40, bel = 52, both = 1, cpit = 4, hy = -0.18, hz = 0, rfz = 0.32}]]},
 	light = ["l1", "l2", "l3", "l4", "l5"], sprint_light = "l6", heavy = {neutral = "h1", early = "h2", late = "h3", sprint = "l6"},
 	moves = {
 		l1 = {dur = 0.66, cancel = 0.31, hits = [[0.08, 0.18, 23, 5, "light"], [0.20, 0.31, 23, 5, "light", "l"]], go = [0.02, 0.26, 1.4], sfx = "swing1", keys = [
@@ -479,7 +522,7 @@ const SWALLOW := {
 			[2.25, {}]]},
 	}}
 
-const ROSTER := [CRANE, RAKSHASA, SWALLOW]
+const ROSTER := [CRANE, RAKSHASA, SWALLOW, Masters.EMBER, Masters.IMMORTAL, Masters.PUPPETEER]
 
 ## Reactions shared by all fighters (played over each one's own stance; a second blade mirrors the first)
 const REACT := {
@@ -488,6 +531,8 @@ const REACT := {
 	hit_heavy = {dur = 0.78, keys = [[0.0, {}], [0.06, {cyaw = -10, cpit = 48, hpit = 18, hz = -0.26, hy = -0.24, rh = 0.9, laz = 40, lr = 0.55, lh = 0.95, lfz = 0.34}], [0.20, {cpit = 20, cyaw = 26, hyaw = 10, hy = -0.34, rfz = -0.5, crol = 12}], [0.42, {cpit = 28, cyaw = -30, hy = -0.26, crol = -4, laz = 70, lh = 1.2}], [0.78, {rest = 1}]]},
 	launch = {dur = 1.0, keys = [[0.0, {}], [0.07, {air = 0.25, cpit = -40, hpit = -16, laz = 95, lr = 0.6, lh = 1.6, lfl = 0.15, rfl = 0.1, look = 0.2}], [0.24, {air = 0.85, flip = -34, spin = 60, lfl = 0.45, rfl = 0.3, lfz = 0.35, cpit = -46}], [0.42, {air = 0.80, flip = -20, spin = 200, lfl = 0.4, rfl = 0.5, cpit = -10}], [0.62, {air = 0, flip = 0, spin = 360, hy = -0.48, cpit = 34, hpit = 10, lfl = 0, rfl = 0, laz = 40, lh = 0.6, rfz = -0.4, look = 0.9}], [1.0, {rest = 1}]]},
 	knock = {dur = 1.60, keys = [[0.0, {}], [0.08, {air = 0.30, cpit = -34, hpit = -20, laz = 90, lr = 0.6, lh = 1.5, lfl = 0.3, rfl = 0.2, l2h = 0, look = 0.2}], [0.24, {air = 0.42, flip = -20, spin = 200, cpit = -30, hpit = -40, lfl = 0.5, rfl = 0.4, look = 0.0}], [0.40, {air = 0.08, flip = 0, spin = 360, cpit = -80, hpit = -78, hy = -0.74, hz = -0.2, lfl = 0.34, rfl = 0.2, lfz = 0.48, rfz = 0.38, rh = 0.4, lh = 0.4, rr = 0.55, bel = 0}], [0.50, {air = 0, cpit = -86, hpit = -86, hy = -0.83, lfl = 0.14, rfl = 0.05, rh = 0.18, lh = 0.16, bel = -4}], [0.78, {lfl = 0.3, rfl = 0.35}], [0.98, {flip = -170, air = 0.25, cpit = 10, hpit = 0, hy = -0.4, lfl = 0.5, rfl = 0.45, lfz = 0.2, rfz = 0.0, rh = 0.8, lh = 0.8, laz = 70}], [1.18, {flip = -360, air = 0, hy = -0.50, cpit = 34, hpit = 10, hz = 0, lfl = 0, rfl = 0, lfz = 0.4, rfz = -0.36, lh = 0.6, look = 0.8}], [1.60, {rest = 1}]]},
+	roll_l = {dur = 0.62, keys = [[0.0, {tilt = 0, flip = 0, spin = 0, air = 0.04, cpit = -80, hpit = -82, hy = -0.80, hz = -0.1, lfl = 0.20, rfl = 0.16, lfz = 0.44, rfz = 0.36, l2h = 0, laz = 60, lr = 0.35, lh = 0.4, rr = 0.4, rh = 0.4, look = 0.0}], [0.11, {tilt = -80, air = 0.16, cpit = -46, hpit = -66, hy = -0.72, lfl = 0.36, rfl = 0.32, lfz = 0.30, rfz = 0.20, lh = 0.75, rh = 0.75, laz = 30, lr = 0.28, rr = 0.34, bel = 0}], [0.24, {tilt = -215, air = 0.24, cpit = -20, hpit = -40, hy = -0.64}], [0.37, {tilt = -345, air = 0.06, cpit = 26, hpit = 6, hz = 0, hy = -0.54, lfl = 0.04, rfl = 0.06, lfx = 0.30, rfx = -0.30, lfz = 0.30, rfz = -0.30, laz = 60, lr = 0.42, lh = 0.45, look = 0.5}], [0.45, {tilt = -360, air = 0, hy = -0.48, cpit = 32, hpit = 10, lfl = 0, rfl = 0, look = 0.9}], [0.62, {rest = 1}]]},
+	roll_r = {dur = 0.62, keys = [[0.0, {tilt = 0, flip = 0, spin = 0, air = 0.04, cpit = -80, hpit = -82, hy = -0.80, hz = -0.1, lfl = 0.20, rfl = 0.16, lfz = 0.44, rfz = 0.36, l2h = 0, laz = 60, lr = 0.35, lh = 0.4, rr = 0.4, rh = 0.4, look = 0.0}], [0.11, {tilt = 80, air = 0.16, cpit = -46, hpit = -66, hy = -0.72, lfl = 0.36, rfl = 0.32, lfz = 0.30, rfz = 0.20, lh = 0.75, rh = 0.75, laz = 30, lr = 0.28, rr = 0.34, bel = 0}], [0.24, {tilt = 215, air = 0.24, cpit = -20, hpit = -40, hy = -0.64}], [0.37, {tilt = 345, air = 0.06, cpit = 26, hpit = 6, hz = 0, hy = -0.54, lfl = 0.04, rfl = 0.06, lfx = 0.30, rfx = -0.30, lfz = 0.30, rfz = -0.30, laz = 60, lr = 0.42, lh = 0.45, look = 0.5}], [0.45, {tilt = 360, air = 0, hy = -0.48, cpit = 32, hpit = 10, lfl = 0, rfl = 0, look = 0.9}], [0.62, {rest = 1}]]},
 	death = {dur = 2.6, keys = [[0.0, {}], [0.16, {cpit = 20, hpit = 6, hy = -0.2, hz = -0.1, l2h = 0, laz = 20, lr = 0.3, lh = 1.0}], [0.60, {cpit = 34, hpit = 12, hy = -0.50, lfz = 0.24, rfz = -0.36, rh = 0.55, bel = -30, look = 0.2}], [1.10, {cpit = 40, hy = -0.54, look = 0.0}], [1.55, {cpit = 78, hpit = 74, hy = -0.74, hz = 0.1, rfz = -0.62, lfz = -0.45, rh = 0.18, lh = 0.16, laz = 60, lr = 0.55, bel = -2, raz = -40, rr = 0.55}], [1.75, {cpit = 86, hpit = 86, hy = -0.86}], [2.6, {}]]},
 	recoil = {dur = 0.62, keys = [[0.0, {}], [0.06, {raz = -80, rr = 0.5, rh = 1.75, baz = -70, bel = 80, cyaw = -52, cpit = -18, hz = -0.12, hy = -0.06, laz = 70, lr = 0.55, l2h = 0}], [0.24, {rh = 1.7, cpit = -14, rfz = -0.42}], [0.62, {rh = 1.15, cpit = 4, hz = 0, cyaw = -34}]]},
 	parry = {dur = 0.34, keys = [[0.0, {raz = -14, rr = 0.46, rh = 1.2, baz = 40, bel = 40, cyaw = -34, hy = -0.20}], [0.06, {raz = 34, rr = 0.55, rh = 1.55, baz = 80, bel = 60, cyaw = 34, hyaw = 14, cpit = -10, crol = -8, hy = -0.08, hz = 0.08}], [0.18, {raz = 30, baz = 150, bel = 40, rh = 1.6, rr = 0.4}], [0.34, {raz = 0, baz = 230, cyaw = 0, rh = 1.4}]]},
@@ -496,6 +541,7 @@ const REACT := {
 	veiled = {dur = 1.05, keys = [[0.0, {}], [0.12, {cpit = 30, hpit = 10, hz = 0.12, hy = -0.22, cyaw = 14, lfz = 0.44, look = 0.0}], [0.6, {cpit = 22}], [1.05, {cpit = 6, hpit = 0, hz = 0, hy = -0.08, look = 0.9}]]},
 	held = {dur = 3.0, keys = [[0.0, {}], [0.2, {cpit = 30, hpit = 10, hy = -0.36, rh = 0.72, bel = -40, raz = -70, l2h = 0, laz = 30, lr = 0.35, lh = 0.8, look = 0.3}], [3.0, {}]]},
 	grabbed = {dur = 3.0, keys = [[0.0, {}], [0.10, {cpit = -16, hpit = -8, hy = -0.04, hyaw = 0, cyaw = 0, laz = 34, lr = 0.50, lh = 1.40, l2h = 0, raz = -88, rr = 0.55, rh = 1.2, baz = -110, bel = -20, lfl = 0.10, lfz = 0.26, rfz = 0.20, look = 0.2}], [0.30, {crol = 16, cyaw = 18, laz = 70, lh = 1.6, rfl = 0.24, rfz = -0.05, raz = -70}], [0.52, {crol = -14, cyaw = -20, laz = 30, rfl = 0.04, lfl = 0.28, lfz = 0.4, raz = -110, rh = 1.45}], [0.80, {crol = 8, cyaw = 10, lfl = 0.08}], [3.0, {}]]},
+	hooked = {dur = 0.74, keys = [[0.0, {}], [0.07, {cpit = 44, hpit = 14, hz = 0.24, hy = -0.12, raz = -96, rr = 0.52, rh = 1.35, baz = -130, bel = 20, laz = 100, lr = 0.55, lh = 1.45, l2h = 0, lfl = 0.12, rfl = 0.16, lfz = -0.1, rfz = -0.45, cyaw = 0, hyaw = 0, look = 0.2}], [0.32, {cpit = 30, hz = 0.16, crol = 14, lfl = 0.02, rfl = 0.20, lfz = 0.35, laz = 70, lh = 1.1}], [0.50, {cpit = 34, hy = -0.36, hz = 0.05, crol = -6, lfl = 0, rfl = 0, rfz = -0.40, lfz = 0.36, lh = 0.8, rh = 0.9, look = 0.7}], [0.74, {rest = 1}]]},
 	parry_b = {dur = 0.34, keys = [[0.0, {raz = 30, rr = 0.46, rh = 1.3, baz = 110, bel = 10, cyaw = 34, hyaw = 14, hy = -0.16}], [0.06, {raz = -60, rr = 0.56, rh = 1.15, baz = -50, bel = 40, cyaw = -44, hyaw = -24, cpit = 12, crol = 10, hy = -0.28, hz = 0.08}], [0.18, {raz = -80, baz = -130, bel = 20, rh = 1.1}], [0.34, {baz = -180, bel = 10}]]},
 	parry_c = {dur = 0.40, keys = [[0.0, {spin = 0, raz = 20, rr = 0.4, rh = 1.3, baz = 100, bel = 60, cyaw = 30, hy = -0.14}], [0.07, {spin = -70, raz = -30, rr = 0.52, rh = 1.6, baz = 30, bel = 70, cyaw = 0, hy = -0.06, cpit = -6, rfl = 0.12}], [0.22, {spin = -300, raz = -60, baz = -60, bel = 20, rh = 1.3, laz = 100, lr = 0.55, hy = -0.16, rfl = 0}], [0.40, {spin = -360, raz = -88, baz = -140, cyaw = -50, hyaw = -28, hy = -0.22}]]},
 	blockstun_b = {dur = 0.30, keys = [[0.0, {raz = -34, rr = 0.46, rh = 1.05, baz = 30, bel = 60}], [0.05, {hz = -0.16, cpit = 8, hy = -0.36, raz = -56, rh = 1.0, rr = 0.4, cyaw = -46, hyaw = -30, crol = 12, rfz = -0.44}], [0.30, {hz = 0, cpit = 8, crol = 0, raz = -20, rh = 1.2, rr = 0.46, hy = -0.16, cyaw = -26}]]},
@@ -511,6 +557,15 @@ static func stance_of(d: Dictionary, key := "stance") -> PackedFloat32Array:
 	if key != "stance":
 		for k in d[key]: p[Rig.CH[k]] = d[key][k]
 	return p
+
+## A shared reaction played by one fighter: bare hands have no blade to turn, and a spear is let go with the front hand
+static func compile_react(d: Dictionary, n: String) -> Dictionary:
+	var st := stance_of(d); var m: Dictionary = REACT[n]
+	if d.gap < 0.0: st[Rig.L2H] = 0.0
+	if d.get("fists", false):
+		m = {keys = []}
+		for k in REACT[n]["keys"]: var e: Dictionary = k[1].duplicate(); e.erase("baz"); e.erase("bel"); m["keys"].append([k[0], e])
+	return compile(m, st, d.get("dual", false))
 
 ## Turns key poses into smooth curves (monotone cubic, so nothing overshoots its keys)
 static func compile(m: Dictionary, stance: PackedFloat32Array, mirror := false) -> Dictionary:

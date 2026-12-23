@@ -17,6 +17,7 @@ var pick := 0
 var rival := -1                     ## the opponent: -1 = surprise me
 var _cast_of := {}
 var net: Net
+var selecting := false              ## the select screen is open
 var last_ip := ""
 var diff := 1
 var quality := 1
@@ -44,7 +45,7 @@ var _duo_side := Vector3(1, 0, 0)
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
-	for a in args: if a in ["--sim", "--shots", "--bench", "--input", "--rebind", "--reel", "--contact", "--tour", "--net"]: _dev = a
+	for a in args: if a in ["--sim", "--shots", "--bench", "--input", "--rebind", "--dash", "--ground", "--answer", "--reel", "--contact", "--tour", "--net", "--portraits", "--select"]: _dev = a
 	net = Net.new(); net.game = self; add_child(net)
 	load_settings()
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
@@ -66,6 +67,7 @@ func load_settings() -> void:
 	var c := ConfigFile.new()
 	if _dev == "" and c.load(_cfg()) == OK: quality = c.get_value("v", "quality", 1); diff = c.get_value("v", "diff", 1); pick = clampi(c.get_value("v", "pick", 0), 0, Moves.ROSTER.size() - 1); rival = clampi(c.get_value("v", "rival", -1), -1, Moves.ROSTER.size() - 1); last_ip = c.get_value("v", "last_ip", ""); Binds.read(c)
 func save_settings() -> void:
+	if _dev in ["--select", "--net"]: return # tests leave the player's choices alone
 	var c := ConfigFile.new(); c.set_value("v", "quality", quality); c.set_value("v", "diff", diff); c.set_value("v", "pick", pick); c.set_value("v", "rival", rival); c.set_value("v", "last_ip", last_ip); Binds.write(c); c.save(_cfg())
 
 func _make_fighters() -> void:
@@ -83,15 +85,18 @@ func _actor(side: int, i: int) -> Fighter:
 	var k := side * 100 + i
 	if not _cast_of.has(k): var n := Fighter.new(); add_child(n); n.setup(Moves.ROSTER[i], self); n.brain = Brain.new(); _cast_of[k] = n
 	_cast_of[k].visible = true; return _cast_of[k]
-func recast() -> void: if phase == "menu": _title_scene()
+## Build one fighter that has not been needed yet, so that browsing the select screen never stutters
+func warm_up() -> void:
+	for side in 2:
+		for i in Moves.ROSTER.size(): if not _cast_of.has(side * 100 + i): _actor(side, i).visible = false; return
 
 func _title_scene() -> void:
-	phase = "menu"; hud.show_fight = false; training = false; cast(pick, _shown_rival() if net.state != "linked" else net.foe_pick)
+	phase = "menu"; hud.show_fight = false; training = false; cast(pick, _shown_rival())
 	f1.reset(Vector3(-1.05, 0, 3.2), 0.25); f2.reset(Vector3(1.25, 0, 2.6), -0.35); f1.scene_anim("win"); f2.scene_anim("intro"); f1.t = 1.0; f2.t = 1.6
 
-func start_match(m: String) -> void:
+func start_match(m: String, foe := -1) -> void:
 	mode = m; training = m == "training"; round_n = 1
-	cast(pick, net.foe_pick if m == "online" else _choose_rival())
+	cast(pick, net.foe_pick if m == "online" else (foe if foe >= 0 else _choose_rival()))
 	f1.puppet = false; f2.puppet = m == "online"; f1.wins = 0; f2.wins = 0
 	var h := Brain.Human.new(); h.game = self; f1.brain = h
 	if m == "versus":
@@ -163,7 +168,7 @@ func _step(dt: float) -> void:
 					begin_round()
 		"end":
 			if _pt > 4.2 and net.on: if net.host: net.back_to_lobby()
-			elif _pt > 4.2 and _dev == "": quit_to_menu()
+			elif _pt > 4.2 and _dev == "": var m := mode; quit_to_menu(); _menu.open_select(m)
 func finish_match() -> void: phase = "end"; _pt = 0.0; hud.banner("%s  PREVAILS" % _winner.d.name, Color(1, 0.8, 0.45), 4.0)
 
 func clamp_pos(p: Vector3) -> Vector3:
@@ -205,7 +210,9 @@ func _projectiles(dt: float) -> void:
 func _camera(dt: float) -> void:
 	var want: Vector3; var look: Vector3; var fov := 52.0; var k := 9.0
 	var mid := (f1.position + f2.position) * 0.5; var sep := f1.dist()
-	if phase == "menu":
+	if selecting:
+		want = Vector3(sin(_time * 0.5) * 0.10, 1.34 + 0.03 * sin(_time * 0.7), 7.75); look = Vector3(0, 1.17, 3.0); fov = 26.5; k = 30.0 if _cam_pos.distance_to(want) > 0.6 else 5.0; if k > 20.0: cam.fov = fov
+	elif phase == "menu":
 		want = Vector3(sin(_time * 0.12) * 0.5 + 0.1, 1.35, 6.9); look = Vector3(-0.75, 1.25, 2.6); fov = 42; k = 3.0
 	elif _exec and is_instance_valid(_exec):
 		_exec_t += dt; var f := _exec.fwd(); var s := Vector3(f.z, 0, -f.x) * _exec_side

@@ -156,8 +156,8 @@ def band(P,N,w,th,nw=5,round_=.35,closed=False,wv=None):
     m=len(P);w=np.broadcast_to(np.asarray(w,float),(m,));s=np.linspace(-1,1,nw)
     top=[(x,th*(1-round_*abs(x)**4)) for x in s];prof=top+[(1,-th*.4),(-1,-th*.4)]
     v=np.concatenate([P+W*(x*w/2)[:,None]+N*y for x,y in prof]);n=len(prof)
-    F=[tuple(q[::-1]) for q in gridfaces(n,m,True)]
-    if not closed: F+= [tuple(np.arange(n)*m),tuple(np.arange(n)*m+m-1)[::-1]]
+    F=[tuple(q) for q in gridfaces(n,m,True)]
+    if not closed: F+= [tuple(np.arange(n)*m)[::-1],tuple(np.arange(n)*m+m-1)]
     L=np.concatenate([[0],np.cumsum(np.linalg.norm(np.diff(P,axis=0),axis=1))])
     uv=np.concatenate([np.stack([L,np.full(m,x*w.mean()/2)],1) for x,_ in prof]);return v,F,uv
 # ---------- model ----------

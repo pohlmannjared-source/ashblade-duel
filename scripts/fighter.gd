@@ -11,11 +11,27 @@ const VOLLEY := 0.2             ## things thrown together count as one blow
 const PARRY_COOLDOWN := 0.32    ## re-pressing guard faster than this cannot parry (stops mashing)
 const HOLD_MAX := 0.55          ## longest a heavy attack can be held back
 const HOLD_RATE := 0.06         ## how far it still creeps forward meanwhile
-const DODGE_TIME := 0.42
-const DODGE_IFRAMES := [0.03, 0.30]
+const DODGE_TIME := 0.38
+const DODGE_IFRAMES := [0.0, 0.28]
 const DODGE_DIST := 3.1
 const DODGE_COST := 6.0
 const PERFECT_DODGE := 0.26     ## a dodge this close before impact is perfect
+## Struck, but not beaten: from these moments on, a new press of guard or dodge breaks out of the reaction, so the next blow can be answered.
+## It costs Qi, and more for every time within one combo. Without the Qi the combo goes through.
+const BREAK_FROM := {hit_l = 0.04, hit_r = 0.04, hit_heavy = 0.14, hooked = 0.30}
+const BREAK_GUARD := 6.0
+const BREAK_DODGE := 14.0
+const BREAK_RISE := 0.5         ## each further one costs this much more of the first
+const BREAK_PLAIN := 0.5        ## a parry this soon after breaking out only saves you: no Qi, no stagger
+const BREAK_MEMORY := 1.4       ## seconds without being hit until it is cheap again
+## Knocked down: nothing can hit a fighter on the ground until KNOCK_SAFE, just after the feet land
+const KNOCK_SAFE := 1.22
+const KNOCK_ACT := 1.12         ## from here any input gets up at once
+const ROLL_FROM := [0.45, 0.98] ## dodge in this span rolls aside instead
+const ROLL_TIME := 0.42
+const ROLL_DIST := 2.9
+const ROLL_SAFE := 0.34         ## protected this long into the roll
+const ROLL_ACT := 0.46
 const BUFFER := 0.28            ## how long an early button press is remembered
 const QI_REGEN := 11.0
 const HEAVY_COST := 6.0         ## Qi spent by a heavy attack (landing it earns more back)
@@ -25,6 +41,11 @@ const JUMP_SPEED := 5.4
 const GRAVITY := 15.0
 const SURGE_TIME := 7.0         ## Power Surge: faster attacks that cut through guards
 const SURGE_SPEED := 1.18
+const DRINK_CHARGES := 4.0      ## blows strengthened by one drink, and by how much
+const DRINK_BONUS := 1.3
+const SWAY_TOP := 0.5           ## top of the body while ducking under a high swing
+const CLOSE := 1.55             ## a chain has no force nearer than this
+const CLOSE_LOSS := 0.7
 const HITSTOP_FLOW := 0.12      ## speed during hit-stop; above 0 so motion never fully freezes
 
 # --- weight and flow: how tightly each part of the body follows its key poses (higher = stiffer), and its bounce (1 = none)
@@ -61,15 +82,21 @@ var guard_gap := 9.0
 var guarding := false
 var _pressed := false          ## the guard button itself, so that a parry needs a new press every time
 var _flow := 0.0
+var _breaks := 0
+var _hurt_t := 0.0
+var _plain_t := 0.0
 var _volley := 0.0
 var holding := false           ## a heavy attack is being held back right now
 var _held_t := 0.0
+var gaze := Vector3.ZERO       ## look here instead of at the opponent (select screen)
 var _let_go := false
 var _npt := 0.0                ## online: how far the other PC says the move has got
 var exposed := 0.0
 var perfect := false
 var dodge_dir := Vector3.ZERO
 var sprinting := false
+var _dash := false                 ## a dash attack is ready. Each new dash gives one, holding the button does not
+var _dash_held := false
 var invuln := 0.0
 var stats := {hits = 0, blocks = 0, parries = 0, veils = 0, breaks = 0, execs = 0, dmg = 0.0}
 var tint := Color(0.6, 0.8, 1.0)
@@ -97,6 +124,8 @@ var _nair := 0.0
 var vy := 0.0
 var essence := 0.0
 var surge_t := 0.0
+var power := 0.0               ## Hei Yan's heat (0..100) or the charges left from Bai He's gourd
+var _cool := 0.0
 var _chain_t := 0.0
 var _go_d := 0.0
 var _pf := [Vector3.ZERO, Vector3.ZERO]
@@ -133,35 +162,35 @@ func _mark() -> void: _pt = rig.tip; _pb = rig.base; _pt2 = rig.tip2; _pb2 = rig
 
 func setup(data: Dictionary, g: Node) -> void:
 	d = data; game = g
-	rig = Rig.new(); add_child(rig); rig.setup(d.model, d.weapon, d.get("dual", false))
-	rig.grip_gap = d.gap; rig.blade_from = d.blade[0]; rig.blade_to = d.blade[1]
+	rig = Rig.new(); add_child(rig); rig.setup(d)
 	_stance = Moves.stance_of(d); _guard = Moves.stance_of(d, "guard"); _sprint = Moves.stance_of(d, "sprint_pose")
 	for k in d.moves: _curves[k] = Moves.compile(d.moves[k], _stance)
-	for k in Moves.REACT: _curves["@" + k] = Moves.compile(Moves.REACT[k], _stance, d.get("dual", false))
+	for k in ["show", "lock"]: _curves["@" + k] = Moves.compile(d[k], _stance)
+	for k in Moves.REACT: _curves["@" + k] = Moves.compile_react(d, k)
 	_pose = _stance.duplicate(); _goal = _stance.duplicate(); _prev = _stance.duplicate(); _out = _stance.duplicate()
 	_vel_p = PackedFloat32Array(); _vel_p.resize(Rig.N); _w = _vel_p.duplicate(); _z = _vel_p.duplicate()
 	for i in Rig.N:
 		var g2: Array = BODY
-		if i in [Rig.RAZ, Rig.RR, Rig.RH, Rig.BAZ, Rig.BEL, Rig.L2H, Rig.LBAZ, Rig.LBEL] or (rig.weapon2 and i in [Rig.LAZ, Rig.LR, Rig.LH]): g2 = SWORD
+		if i in [Rig.RAZ, Rig.RR, Rig.RH, Rig.BAZ, Rig.BEL, Rig.L2H, Rig.LBAZ, Rig.LBEL] or (rig.two and i in [Rig.LAZ, Rig.LR, Rig.LH]): g2 = SWORD
 		elif i in [Rig.LAZ, Rig.LR, Rig.LH]: g2 = FREE_ARM
 		elif i >= Rig.LFX and i <= Rig.RFY: g2 = FEET
-		elif i in [Rig.SPIN, Rig.AIR, Rig.FLIP, Rig.TILT, Rig.LOOK]: g2 = WHOLE
-		_w[i] = g2[0] * (1.0 if d.nimble or g2 == WHOLE else 0.88); _z[i] = g2[1]
+		elif i in [Rig.SPIN, Rig.AIR, Rig.FLIP, Rig.TILT, Rig.LOOK, Rig.LEN]: g2 = WHOLE
+		_w[i] = g2[0] * (1.0 if d.nimble or g2 == WHOLE else 0.88); _z[i] = g2[1] * (d.get("loose", 1.0) if g2 == BODY or g2 == FREE_ARM else 1.0)
 	tint = d.tint
 
 func reset(p: Vector3, y: float) -> void:
 	_rseq = -1; _npos = p; _nyaw = y; _nvel = Vector3.ZERO; _nair = 0.0; clashed = -9.0
 	position = p; yaw = y; hp = d.hp; hp_lag = hp; qi = d.qi; st = S.MOVE; t = 0; vel = Vector3.ZERO; stop = 0; invuln = 0; chain = 0
-	combo = 0; edge_cd = 0; exposed = 0; _buf = ""; guard_t = 99; guarding = false; rig.visible = true; glow.a = 0; _blend_len = 0; sprinting = false; move = ""; mv = {}
-	air = 0; vy = 0; essence = 0; surge_t = 0; _pv = Vector3.ZERO; _snap_pose(); rig.reset_cloth(); _update_pose(0.016)
+	combo = 0; edge_cd = 0; exposed = 0; _breaks = 0; _hurt_t = 0.0; _plain_t = 0.0; _buf = ""; guard_t = 99; guarding = false; rig.visible = true; glow.a = 0; _blend_len = 0; sprinting = false; _dash = false; move = ""; mv = {}
+	air = 0; vy = 0; essence = 0; surge_t = 0; power = 0; _pv = Vector3.ZERO; _snap_pose(); rig.reset_cloth(); _update_pose(0.016)
 	_mark()
 
 # --- online: what is sent about this fighter, and how the other PC shows it
 func net_state() -> Array:
-	return [seq, st, t, move if st == S.ATTACK or st == S.EXEC else react, position, yaw, vel, air, vy, hp, qi, essence, surge_t, edge_cd, guarding, sprinting, dodge_dir, _go_d, rig.visible, _jump_flip, chain, holding]
+	return [seq, st, t, move if st == S.ATTACK or st == S.EXEC else react, position, yaw, vel, air, vy, hp, qi, essence, surge_t, edge_cd, guarding, sprinting, dodge_dir, _go_d, rig.visible, _jump_flip, chain, holding, power]
 func net_take(p: Array, take_state: bool, take_res: bool) -> void:
-	if p.size() < 22 or not (p[4] is Vector3) or not (p[4] as Vector3).is_finite(): return
-	if take_res: hp = p[9]; qi = p[10]; essence = p[11]
+	if p.size() < 23 or not (p[4] is Vector3) or not (p[4] as Vector3).is_finite(): return
+	if take_res: hp = p[9]; qi = p[10]; essence = p[11]; power = p[22]
 	if not take_state: return
 	if p[1] == S.ATTACK: _npt = p[2]
 	surge_t = p[12]; edge_cd = p[13]; guarding = p[14]; sprinting = p[15]; dodge_dir = p[16]; chain = p[20]; holding = p[21]
@@ -182,7 +211,9 @@ func net_take(p: Array, take_state: bool, take_res: bool) -> void:
 				move = nm; mv = d.moves[nm]; hit_i = {}; _enter(S.EXEC, 0.1)
 			S.REACT, S.HELD, S.DEAD, S.SCENE:
 				if not Moves.REACT.has(nm): return
-				if turns or react != nm or pt < t: react = nm; _enter(s2, 0.05)
+				if turns or react != nm or pt < t:
+					react = nm; _enter(s2, 0.05)
+					if rolling(): _roll_fx()
 			S.DODGE: _enter(S.DODGE, 0.05); game.sfx.play("dodge", position)
 			S.JUMP: _jump_flip = p[19]; _enter(S.JUMP, 0.06); game.sfx.play("dodge", position, 0.85)
 			_: _enter(s2, 0.2)
@@ -203,7 +234,7 @@ func _tick_remote(dt: float) -> void:
 		S.DODGE: vel = dodge_dir * (DODGE_DIST / DODGE_TIME) * maxf(0.0, 1.9 - 1.8 * clampf(t / DODGE_TIME, 0, 1)) if t < DODGE_TIME else Vector3.ZERO
 		S.MOVE, S.GUARD, S.JUMP: vel = vel.move_toward(_nvel, dt * 45.0)
 		S.EXEC, S.VEIL, S.HELD: vel = Vector3.ZERO
-		_: vel = vel.move_toward(Vector3.ZERO, dt * 16.0)
+		_: vel = _roll_vel() if rolling() else vel.move_toward(Vector3.ZERO, dt * 16.0)
 	position += vel * dt; _npos += vel * dt
 	var off := _npos - position
 	if off.length() > 2.2: position = _npos; game.net.snaps += 1
@@ -236,7 +267,7 @@ func threat_reach() -> float:
 	var go := 0.0
 	if mv.has("go"): go = mv.go[2] * clampf((mv.go[1] - t) / (mv.go[1] - mv.go[0]), 0.0, 1.0)
 	if mv.has("grab"): return go + mv.grab[2]
-	return go + d.blade[1] + 1.1 * rig.s
+	return go + mv.get("reach", d.get("reach", d.blade[1])) + 1.1 * rig.s
 func attack_type() -> String: return mv.get("type", "normal") if st == S.ATTACK else ""
 
 func press(b: String) -> void: _buf = b; _buf_t = BUFFER
@@ -251,10 +282,10 @@ func start_move(n: String) -> void:
 	move = n; mv = d.moves[n]; hit_i = {}; _swung = false; _chain_t = CHAIN_MEMORY; holding = false; _held_t = 0.0; _let_go = false; _npt = 0.0
 	_go_d = mv.go[2] if mv.has("go") else 0.0
 	if _go_d > 0.0 and mv.get("type", "") == "" and not mv.has("grab"): # openers reach for a distant opponent instead of cutting air
-		var gap := dist() - 1.5 * rig.s
+		var gap := dist() - (float(d.get("near", 1.12)) + 0.38) * rig.s
 		if gap > _go_d and gap < _go_d + 2.4: _go_d = minf(gap, _go_d + LUNGE_BONUS)
 	if mv.has("aerial"): vy = mv.aerial
-	_enter(S.ATTACK, 0.07)
+	sprinting = false; _enter(S.ATTACK, 0.07)
 	if mv.has("grab"): game.fx.flash(rig.chest_w + fwd() * 0.35, 0.7, Color(1.0, 0.82, 0.4)); game.sfx.play("dodge", position, 0.75)
 	if mv.get("type", "") != "":
 		game.fx.telegraph(self, mv.type); game.sfx.play(mv.type, position)
@@ -287,10 +318,13 @@ func tick(dt: float) -> void:
 		if _held_t > 0.08: _swung = false
 	t += dt * (HOLD_RATE if holding else 1.0) * (SURGE_SPEED if surge_t > 0.0 and st == S.ATTACK else 1.0); surge_t -= dt; _chain_t -= dt
 	if _chain_t <= 0.0 and st != S.ATTACK: chain = 0
-	_buf_t -= dt; invuln -= dt; edge_cd = maxf(0, edge_cd - dt); guard_gap += dt; exposed -= dt
+	_buf_t -= dt; invuln -= dt; edge_cd = maxf(0, edge_cd - dt); guard_gap += dt; exposed -= dt; _hurt_t -= dt; _plain_t -= dt
+	if _hurt_t <= 0.0: _breaks = 0
 	glow.a = move_toward(glow.a, 0.0, dt * 3.0)
 	if _buf_t <= 0.0: _buf = ""
 	var want: Vector3 = inp.mv
+	if inp.sprint and not _dash_held: _dash = true
+	_dash_held = inp.sprint
 	var g: bool = inp.guard
 	if g and not _pressed:
 		guard_t = 0.0 if guard_gap > PARRY_COOLDOWN else 0.5
@@ -316,18 +350,24 @@ func tick(dt: float) -> void:
 		S.ATTACK: _tick_attack(dt, want)
 		S.REACT:
 			var dur: float = Moves.REACT[react].dur
-			if react.begins_with("parry") and t > 0.08 and _buf != "": _try_action(want)
+			if BREAK_FROM.has(react) and t >= BREAK_FROM[react] and air <= 0.0: _break_out(want, g)
+			elif react.begins_with("parry") and t > 0.08 and _buf != "": _try_action(want)
 			elif react == "clash" and t > 0.12 and _buf != "": _try_action(want)
-			elif react.begins_with("blockstun") and _buf != "" and t > (0.12 if _buf == "dodge" else 0.17): _try_action(want)
+			elif react.begins_with("blockstun") and _buf != "" and t > (0.05 if _buf == "dodge" else 0.17): _try_action(want)
+			elif react == "knock":
+				if _buf == "dodge" and t >= ROLL_FROM[0] and t <= ROLL_FROM[1] and air <= 0.0 and qi >= DODGE_COST * 0.5: _ground_roll(want); dur = 9.0
+				elif t >= KNOCK_ACT and (g or _buf != "" or want.length() > 0.3): _to_move()
+			elif rolling():
+				vel = _roll_vel(); _face(to_foe(), 5.0, dt)
+				if t >= ROLL_ACT and (g or _buf != "" or want.length() > 0.3): _to_move()
 			if st == S.REACT and t >= dur - (0.0 if react != "broken" else 0.0):
-				if react == "knock": invuln = 0.35
 				if react == "broken": qi = d.qi * 0.55
 				_to_move()
 		S.DODGE:
 			var k := clampf(t / DODGE_TIME, 0, 1)
 			vel = dodge_dir * (DODGE_DIST / DODGE_TIME) * (1.9 - 1.8 * k)
 			_face(to_foe(), 14.0, dt)
-			if t > 0.24 and _buf in ["light", "heavy", "azure", "crimson", "jump", "execute"]: _try_action(want)
+			if t > 0.21 and _buf in ["light", "heavy", "azure", "crimson", "jump", "execute"]: _try_action(want)
 			elif t >= DODGE_TIME: _to_move()
 		S.VEIL:
 			if t > 0.13 and not rig.visible:
@@ -367,6 +407,41 @@ func tick(dt: float) -> void:
 	for i in 2: _pf[i] = rig.foot_w[i]; _pk[i] = rig.knee_w[i]
 	_ghost_tick(dt)
 
+## Jump straight to a point in the current scene animation
+func _snap_to(at: float) -> void:
+	t = at; _goal = Moves.sample(_curves["@" + react], t, _goal)
+	for i in Rig.N: _pose[i] = _goal[i]; _prev[i] = _goal[i]; _vel_p[i] = 0.0
+	_blend_len = 0.0; _cont = false; _feet_s = [{}, {}]; _update_pose(0.0); rig.reset_cloth(); _mark()
+
+## Guard or dodge in the middle of being hit
+func break_cost(base_: float) -> float: return base_ * (1.0 + BREAK_RISE * _breaks)
+func _break_out(want: Vector3, g: bool) -> void:
+	var dodge := _buf == "dodge"
+	if not dodge and not (g and guard_t < t + 0.10): return # guard has to be pressed anew, holding it does nothing
+	var cost := break_cost(BREAK_DODGE if dodge else BREAK_GUARD)
+	if qi < cost: return
+	qi -= cost; _breaks += 1; _plain_t = BREAK_PLAIN; stats.breakouts = stats.get("breakouts", 0) + 1; game.fx.flash(rig.chest_w, 0.5, tint)
+	if dodge: _buf = ""; qi += DODGE_COST; _dodge(want, false)
+	else: yaw = atan2(to_foe().x, to_foe().z); _enter(S.GUARD, 0.05)
+func _dodge(want: Vector3, can_perfect := true) -> void:
+	qi = maxf(0, qi - DODGE_COST)
+	dodge_dir = want.normalized() if want.length() > 0.3 else -to_foe()
+	perfect = can_perfect and foe.threat() <= PERFECT_DODGE and dist() < foe.threat_reach() + 0.5
+	_enter(S.DODGE, 0.05); game.sfx.play("dodge", position)
+	if perfect: _perfect_dodge()
+
+## On the ground and out of reach
+func downed() -> bool: return st == S.REACT and ((react == "knock" and t > 0.25 and t < KNOCK_SAFE) or (rolling() and t < ROLL_SAFE))
+func rolling() -> bool: return st == S.REACT and react.begins_with("roll")
+func _roll_vel() -> Vector3: return dodge_dir * (ROLL_DIST / ROLL_TIME) * maxf(0.0, 1.7 - 1.4 * t / ROLL_TIME) if t < ROLL_TIME else Vector3.ZERO
+## Always to one side of the way we face. Without a direction it goes where there is more room.
+func _ground_roll(want: Vector3) -> void:
+	_buf = ""; qi = maxf(0.0, qi - DODGE_COST)
+	var left_ := Vector3(fwd().z, 0, -fwd().x); var w := want.dot(left_)
+	var sg := signf(w) if absf(w) > 0.25 else (1.0 if position.dot(left_) < 0.0 else -1.0)
+	dodge_dir = left_ * sg; do_react("roll_l" if sg > 0.0 else "roll_r"); _roll_fx()
+func _roll_fx() -> void: game.sfx.play("dodge", position, 0.9); game.fx.dust(position + Vector3(0, 0.04, 0), 0.35)
+
 func _to_move() -> void:
 	_enter(S.JUMP if air > 0.05 else S.MOVE, 0.2); _jump_flip = 0.0; move = ""; mv = {}
 
@@ -376,23 +451,19 @@ func _try_action(want: Vector3) -> void:
 	match b:
 		"dodge":
 			if qi < DODGE_COST * 0.5: return
-			_buf = ""; qi = maxf(0, qi - DODGE_COST)
-			dodge_dir = want.normalized() if want.length() > 0.3 else -to_foe()
-			perfect = false
-			var th := foe.threat()
-			if th <= PERFECT_DODGE and dist() < foe.threat_reach() + 0.5: perfect = true
-			_enter(S.DODGE, 0.05); game.sfx.play("dodge", position)
-			if perfect: _perfect_dodge()
+			_buf = ""; _dodge(want)
 		"light":
 			_buf = ""
-			if sprinting: chain = 1; start_move(d.sprint_light); return
+			if sprinting and _dash: _dash = false; chain = 1; start_move(d.sprint_light); return
 			var list: Array = d.light
 			start_move(list[chain % list.size()]); chain = (chain + 1) % list.size() if chain + 1 < list.size() else 0
 		"heavy":
 			_buf = ""
 			if foe.st == S.REACT and foe.react == "broken" and dist() < 3.4 and foe.t > 0.12: _begin_exec(); return
+			if d.get("power", "") == "heat" and power >= 100.0: power = 0.0; chain = 0; start_move("burst"); game.hud.banner("EMBER BURST", tint, 0.7); return
 			var h: Dictionary = d.heavy
-			var n: String = h.sprint if sprinting else (h.neutral if chain == 0 else (h.early if chain <= (2 if d.light.size() > 3 else 1) else h.late))
+			var n: String = h.sprint if sprinting and _dash else (h.neutral if chain == 0 else (h.early if chain <= (2 if d.light.size() > 3 else 1) else h.late))
+			if sprinting: _dash = false
 			chain = 0; qi = maxf(1.0, qi - HEAVY_COST); start_move(n)
 		"azure", "crimson":
 			_buf = ""
@@ -426,8 +497,9 @@ func _tick_attack(dt: float, want: Vector3) -> void:
 	vel = Vector3.ZERO
 	if mv.has("go") and t >= mv.go[0] and t <= mv.go[1]:
 		var sp: float = _go_d / (mv.go[1] - mv.go[0]) * (SURGE_SPEED if surge_t > 0.0 else 1.0) * (HOLD_RATE if holding else 1.0)
-		var gap: float = dist() - (1.12 + d.radius + foe.d.radius - 0.6)
+		var gap: float = dist() - (float(mv.get("near", d.get("near", 1.12))) + d.radius + foe.d.radius - 0.6)
 		if to_foe().dot(fwd()) > 0.3 and foe.st != S.VEIL: sp = minf(sp, maxf(0.0, gap) / maxf(dt, 0.001))
+		if rig.chain and gap < 0.0 and float(mv.get("near", d.near)) > 2.0: sp = maxf(-3.2, gap * 6.0) # makes room to swing
 		vel = fwd() * sp
 	if mv.has("side") and t >= mv.side[0] and t <= mv.side[1]: vel += Vector3(fwd().z, 0, -fwd().x) * (mv.side[2] / (mv.side[1] - mv.side[0]))
 	if mv.has("grab") and t >= mv.grab[0] and t <= mv.grab[1] and not hit_i.has("grab") and dist() < mv.grab[2] * maxf(1.0, rig.s) and to_foe().dot(fwd()) > 0.5:
@@ -436,6 +508,11 @@ func _tick_attack(dt: float, want: Vector3) -> void:
 	if mv.has("surge") and t >= mv.surge and not hit_i.has("surge"):
 		hit_i["surge"] = true; game.fx.ring(position, 3.0, tint); game.fx.dust(position, 0.8); game.fx.flash(rig.chest_w, 2.0, tint); game.sfx.play("quake", position); game.shake(0.35); game.post_pulse(0.6); leave_ghost(0.5)
 		if dist() < 3.0: foe.take_hit(self, 60.0, 14.0, "heavy", "surge", foe.rig.chest_w)
+	if mv.has("drink") and t >= mv.drink and not hit_i.has("drink"):
+		hit_i["drink"] = true; game.fx.flash(rig.head_w, 0.9, tint); game.sfx.play("veil", position, 1.3)
+		if not puppet: power = DRINK_CHARGES; qi = minf(d.qi, qi + 24.0)
+	if mv.has("boom") and t >= mv.boom and not hit_i.has("boom"):
+		hit_i["boom"] = true; var bp := rig.tip; game.fx.flash(bp, 3.2, Color(1.0, 0.42, 0.10), 0.3); game.fx.ring(position + fwd() * 0.9, 2.2, Color(1.0, 0.32, 0.06)); game.fx.sparks(bp, fwd(), 2.4, Color(1.0, 0.55, 0.18)); game.fx.dust(position + fwd() * 0.9, 0.8); game.sfx.play("quake", position, 1.2); game.shake(0.45); game.post_pulse(0.5)
 	if mv.has("proj") and t >= mv.proj[0] and not hit_i.has("proj"):
 		hit_i["proj"] = true; game.spawn_projectile(self, mv.proj[1])
 	if mv.has("quake") and mv.hits.size() and t > mv.hits[-1][0] + 0.06 and not hit_i.has("q"):
@@ -463,7 +540,7 @@ func _blow() -> String:
 	return ""
 func _open_to_defend(first: float) -> bool:
 	if holding: return true
-	if mv.has("grab"): return false # a grab is a commitment
+	if mv.has("grab") or mv.has("drink"): return false # these are a commitment
 	if mv.hits.is_empty(): return t > 0.3
 	if t < first - 0.06: return not mv.get("armor", false) or t < first * 0.5
 	for h: Array in mv.hits:
@@ -488,6 +565,9 @@ func _do_clash(i: int, h: Array) -> void:
 	qi = maxf(1.0, qi - 3.0); foe.qi = maxf(1.0, foe.qi - 3.0); stats.clashes = stats.get("clashes", 0) + 1; _hitstop(foe, 0.10)
 	if h[4] != "light" or i == mv.hits.size() - 1: do_react("clash"); foe.do_react("clash"); vel = n * 3.5; foe.vel = -n * 3.5
 
+## Bending under a high swing right now
+func ducking() -> bool: return st == S.ATTACK and mv.has("low") and t >= mv.low[0] and t <= mv.low[1]
+
 ## Swept blade (or kicking leg) against the opponent's body capsule
 func _sweep() -> void:
 	for i in mv.hits.size():
@@ -495,23 +575,25 @@ func _sweep() -> void:
 		if t < h[0] or t > h[1] + 0.02 or hit_i.has(i): continue
 		var up := foe.height()
 		var lo := foe.position + Vector3(0, 0.15 + up, 0)
-		var hi := foe.position + Vector3(0, 1.72 * foe.rig.s + up, 0)
+		var hi := foe.position + Vector3(0, (SWAY_TOP if foe.ducking() else 1.72 * foe.rig.s) + up, 0)
 		var limb: String = h[5] if h.size() > 5 else "r"
 		for part: String in (["r", "l"] if limb == "b" else [limb]): if _sweep_part(i, h, part, lo, hi): break
 func _sweep_part(i: int, h: Array, part: String, lo: Vector3, hi: Vector3) -> bool:
-		var leg := {lf = 0, rf = 1}.get(part, -1) as int; var l2 := part == "l"
+		var leg := {lf = 0, rf = 1}.get(part, -1) as int; var l2 := part == "l"; var body := part == "body"
 		var b0: Vector3 = (_pb2 if l2 else _pb) if leg < 0 else _pk[leg]; var b1: Vector3 = (rig.base2 if l2 else rig.base) if leg < 0 else rig.knee_w[leg]
 		var t0: Vector3 = (_pt2 if l2 else _pt) if leg < 0 else _pf[leg]; var t1: Vector3 = (rig.tip2 if l2 else rig.tip) if leg < 0 else rig.foot_w[leg]
-		if foe.st == S.REACT and foe.react == "knock" and foe.t > 0.25: return true
+		if body: b0 = position + Vector3(0, 0.95 * rig.s, 0); b1 = b0 + fwd() * 0.35; t0 = rig.chest_w; t1 = t0 + fwd() * 0.35
+		if foe.downed(): return true
+		var thick := 0.26 if leg >= 0 or body else (0.16 if rig.fists else 0.10)
 		for k in 5:
 			var f := k / 4.0
 			var pts := Geometry3D.get_closest_points_between_segments(b0.lerp(b1, f), t0.lerp(t1, f), lo, hi)
-			if pts[0].distance_to(pts[1]) < foe.d.radius + (0.10 if leg < 0 else 0.26):
+			if pts[0].distance_to(pts[1]) < foe.d.radius + thick:
 				left = l2
 				if foe.puppet: hit_i[i] = true; return true # their PC decides whether this landed
 				if h[4] != "launch" and mv.get("type", "") == "" and foe.attack_type() == "normal" and foe._cutting() and (h[4] == "light") == (foe._blow() == "light") and foe.fwd().dot(-to_foe()) > 0.3: _clash(i, h); return true
 				hit_i[i] = true
-				foe.take_hit(self, h[2], h[3], h[4], mv.get("type", "normal"), pts[0].lerp(pts[1], 0.4))
+				foe.take_hit(self, h[2] * (CLOSE_LOSS if rig.chain and leg < 0 and dist() < CLOSE else 1.0), h[3], h[4], mv.get("type", "normal"), pts[0].lerp(pts[1], 0.4))
 				return true
 		return false
 
@@ -542,24 +624,28 @@ func _carried(dt: float) -> bool:
 
 func take_hit(att: Fighter, dmg: float, qd: float, kind: String, type: String, at: Vector3, ranged := false) -> void:
 	if puppet: return
-	if st == S.DEAD or st == S.VEIL or st == S.HELD or st == S.EXEC or invuln > 0.0 or game.phase != "fight": return
+	if st == S.DEAD or st == S.VEIL or st == S.HELD or st == S.EXEC or invuln > 0.0 or downed() or game.phase != "fight": return
 	game.net.begin(att); _take_hit(att, dmg, qd, kind, type, at, ranged); game.net.commit(att)
 func _take_hit(att: Fighter, dmg: float, qd: float, kind: String, type: String, at: Vector3, ranged: bool) -> void:
 	if st == S.DODGE and t >= DODGE_IFRAMES[0] and t <= DODGE_IFRAMES[1]: return
+	if not ranged and att.d.get("power", "") == "drink" and att.power >= 1.0: att.power -= 1.0; dmg *= DRINK_BONUS; qd *= DRINK_BONUS; game.fx.flash(at, 0.8, att.tint)
 	var front := fwd().dot((att.position - position).normalized()) > 0.05
 	var n := (position - att.position).normalized()
 	if guarding and front and (st == S.GUARD or (st == S.REACT and (react.begins_with("blockstun") or react.begins_with("parry") or react == "clash"))) and not type in ["crimson", "surge"]:
 		if guard_t <= (PARRY_FLOW if _flow > 0.0 else PARRY_WINDOW) or (ranged and _volley > 0.0):
-			stats.parries += 1; gain(16.0); _parry_i = (_parry_i + 1) % 3; var pn: String = ["parry", "parry_b", "parry_c"][_parry_i]; qi = minf(d.qi, qi + 14.0); guard_t = 99.0; guard_gap = 9.0; _flow = PARRY_FLOW_TIME # that press is spent: the next blow needs its own
+			var plain := _plain_t > 0.0; _plain_t = 0.0
+			stats.parries += 1; gain(16.0 if not plain else 4.0); _parry_i = (_parry_i + 1) % 3; var pn: String = ["parry", "parry_b", "parry_c"][_parry_i]; qi = minf(d.qi, qi + (14.0 if not plain else 0.0)); guard_t = 99.0; guard_gap = 9.0; _flow = PARRY_FLOW_TIME # that press is spent: the next blow needs its own
 			game.sfx.play("parry", at); game.fx.sparks(at, n, 1.6, Color(0.65, 0.85, 1.0)); game.fx.flash(at, 1.3, Color(0.7, 0.88, 1.0)); game.shake(0.12)
 			if ranged: _volley = VOLLEY; do_react(pn); return
-			att.qi -= 16.0 if type == "normal" else 34.0
+			if not plain: att.qi -= 16.0 if type == "normal" else 34.0
+			else: att.qi = maxf(1.0, att.qi - 6.0)
 			if type == "azure": _veil(); return
 			do_react(pn); vel = n * 1.6; _hitstop(att, 0.09)
 			if att.qi <= 0.0: att._break(self)
-			elif kind != "light" or att.chain == 0: att.do_react("recoil")
+			elif kind == "hook": att.do_react("hooked"); att.vel = n * pull_speed(); vel = Vector3.ZERO; game.hud.banner("PULLED IN", tint, 0.7) # the chain works both ways
+			elif not plain and (kind != "light" or att.chain == 0): att.do_react("recoil")
 			return
-		stats.blocks += 1
+		stats.blocks += 1; att.heat_up(4.0); guard_gap = 9.0 # the next press counts, however soon
 		qi -= qd * (1.9 if type == "azure" else 1.0); hp = maxf(1.0, hp - dmg * 0.06)
 		game.sfx.play("clash%d" % randi_range(1, 3), at, randf_range(0.92, 1.1)); game.fx.sparks(at, n, 0.8, Color(1.0, 0.72, 0.35))
 		if att.surge_t > 0.0: qi -= qd * 0.6; hp = maxf(1.0, hp - dmg * 0.22)
@@ -568,6 +654,7 @@ func _take_hit(att: Fighter, dmg: float, qd: float, kind: String, type: String, 
 		do_react("hit_heavy" if type == "azure" else ["blockstun", "blockstun_b", "blockstun_c"].pick_random()); guarding = type != "azure"
 		_hitstop(att, 0.05); return
 	# clean hit
+	guard_gap = 9.0; _hurt_t = BREAK_MEMORY
 	if kind == "light" and d.armor and st == S.ATTACK and mv.get("armor", false) and not ranged and not holding:
 		dmg *= 0.75; hp -= dmg; game.fx.sparks(at, n, 0.7, Color(1, 0.6, 0.3)); game.sfx.play("clash1", at, 0.7); _hitstop(att, 0.04); _after_damage(att, dmg); return
 	var mult := 1.0
@@ -580,12 +667,16 @@ func _take_hit(att: Fighter, dmg: float, qd: float, kind: String, type: String, 
 	game.shake(0.28 if heavy else 0.1); _hitstop(att, 0.13 if heavy else 0.065)
 	glow = Color(1.0, 0.75, 0.62, 0.28)
 	if air > 0.3 and kind == "light": kind = "launch"
-	vel = n * ({light = 2.2, heavy = 5.0, launch = 2.6, knock = 7.5}[kind])
+	vel = n * ({light = 2.2 * float(att.d.get("push", 1.0)), heavy = 5.0, launch = 2.6, knock = 7.5, hook = -pull_speed()}[kind]); att.heat_up(8.0 if not heavy else 13.0)
 	yaw = lerp_angle(yaw, atan2(-n.x, -n.z), 0.6)
 	var cut_ := att.swing(); var side := cut_.x * att.fwd().z - cut_.z * att.fwd().x
 	if type == "crimson": game.slowmo(0.35, 0.35)
-	do_react({light = "hit_l" if side < 0 else "hit_r", heavy = "hit_heavy", launch = "launch", knock = "knock"}[kind])
+	do_react({light = "hit_l" if side < 0 else "hit_r", heavy = "hit_heavy", launch = "launch", knock = "knock", hook = "hooked"}[kind])
 	_after_damage(att, dmg)
+
+## Speed that carries someone on a chain up to arm's length of the other
+func pull_speed() -> float: return sqrt(32.0 * maxf(0.2, dist() - 1.45))
+func heat_up(a: float) -> void: if d.get("power", "") == "heat": power = minf(100.0, power + a); _cool = 3.5
 
 ## Essence fills by fighting well and pays for a Power Surge
 func gain(a: float) -> void: if surge_t <= 0.0: essence = minf(100.0, essence + a)
@@ -655,14 +746,16 @@ func _tick_exec(dt: float) -> void:
 	vel = Vector3.ZERO
 	var want := foe.position - to_foe() * 1.55 * maxf(1.0, rig.s)
 	if mv.has("turn") and t >= mv.turn[0] and t <= mv.turn[1]: yaw = wrapf(yaw + deg_to_rad(mv.turn[2]) * dt / (mv.turn[1] - mv.turn[0]), -PI, PI)
-	var thrown := move == "throw"
+	var thrown := move.begins_with("throw")
+	if mv.has("follow") and not puppet and t >= mv.follow[0] and t <= mv.follow[1] and _buf in ["light", "heavy"]: # keep hold and carry on
+		move = "throw_l" if _buf == "light" else "throw_h"; mv = d.moves[move]; hit_i = {}; _buf = ""; _enter(S.EXEC, 0.08); return
 	if not thrown and t < mv.exec[0][0]: position = position.lerp(want, 1.0 - pow(0.0005, dt))
 	for i in mv.exec.size():
 		var e: Array = mv.exec[i]
 		if t >= e[0] and not hit_i.has(i):
 			game.net.begin(foe); hit_i[i] = true; game.sfx.play("swing_heavy", position)
 			var at := foe.rig.chest_w; var n := -foe.to_foe()
-			foe.hp -= e[1]; stats.dmg += e[1]; combo += 1; combo_t = 2.0
+			foe.hp -= e[1]; stats.dmg += e[1]; heat_up(7.0); combo += 1; combo_t = 2.0
 			game.sfx.play("hit_heavy", at); game.fx.ink(at, n + Vector3(0, 0.4, 0), 0.6 if thrown else 1.6, Color(0.24, 0.004, 0.006)); game.fx.sparks(at, n, 0.8, Color(1, 0.8, 0.5)); foe.glow = Color(1, 0.75, 0.62, 0.35)
 			game.shake(0.3); stop = 0.05 if thrown else 0.12; foe.stop = stop
 			if i == mv.exec.size() - 1:
@@ -708,7 +801,7 @@ func _feet(dt: float) -> void:
 	for i in Rig.N: _out[i] = _pose[i]
 	_out[Rig.AIR] = maxf(0.0, _pose[Rig.AIR]); _out[Rig.L2H] = clampf(_pose[Rig.L2H], 0, 1)
 	var rot := yaw + deg_to_rad(_pose[Rig.SPIN]); var b := Basis(Vector3.UP, rot); var s: float = rig.s
-	var loose := _pose[Rig.AIR] + air > 0.04 or absf(wrapf(_pose[Rig.FLIP], -180, 180)) > 15.0 or _pose[Rig.HPIT] < -30.0 or _pose[Rig.HPIT] > 40.0 or st == S.DODGE or ((st == S.MOVE or st == S.GUARD) and vel.length() > 0.7)
+	var loose := _pose[Rig.AIR] + air > 0.04 or absf(wrapf(_pose[Rig.FLIP], -180, 180)) > 15.0 or absf(wrapf(_pose[Rig.TILT], -180, 180)) > 30.0 or _pose[Rig.HPIT] < -30.0 or _pose[Rig.HPIT] > 40.0 or st == S.DODGE or ((st == S.MOVE or st == S.GUARD) and vel.length() > 0.7)
 	for i in 2:
 		var o := Rig.LFX if i == 0 else Rig.RFX
 		var want := position + b * Vector3(_pose[o] * s, 0, _pose[o + 1] * s); var wy := rot + deg_to_rad(_pose[o + 3])
@@ -733,6 +826,7 @@ func _feet(dt: float) -> void:
 func _update_pose(dt: float) -> void:
 	_idle += dt
 	var look := foe.rig.head_w if foe and foe.rig else position + fwd() * 3 + Vector3(0, 1.5, 0)
+	if gaze != Vector3.ZERO: look = gaze
 	match st:
 		S.MOVE, S.GUARD: _locomotion(dt)
 		S.ATTACK, S.EXEC:
@@ -741,9 +835,13 @@ func _update_pose(dt: float) -> void:
 				var c := smoothstep(0.0, HOLD_MAX, _held_t); var q := sin(_held_t * 46.0) * (0.4 + c)
 				_goal[Rig.HY] -= 0.09 * c; _goal[Rig.HZ] -= 0.10 * c; _goal[Rig.CPIT] += 7.0 * c; _goal[Rig.CYAW] -= 12.0 * c; _goal[Rig.CROL] += q * 1.3; _goal[Rig.RH] += q * 0.006; _goal[Rig.BEL] += q * 1.6 + 8.0 * c; _goal[Rig.LBEL] += 8.0 * c - q * 1.6
 		S.REACT, S.HELD, S.DEAD, S.SCENE:
-			Moves.sample(_curves["@" + react], t, _goal)
-		S.DODGE: _dodge_pose()
-		S.JUMP: _jump_pose()
+			_goal = Moves.sample(_curves["@" + react], t, _goal)
+			if st == S.SCENE and gaze != Vector3.ZERO: # never stands frozen while on show
+				var q := smoothstep(0.3, 1.6, t); var a := _idle * 1.9
+				if rig.chain and react == "show": _goal[Rig.BEL] += maxf(0.0, t - 1.6) * 330.0
+				_goal[Rig.HX] += sin(a * 0.5) * 0.03 * q; _goal[Rig.HY] -= (0.5 + 0.5 * sin(a)) * 0.022 * q; _goal[Rig.CYAW] += sin(a * 0.5 + 0.6) * 5.0 * q; _goal[Rig.CPIT] += sin(a) * 1.8 * q; _goal[Rig.RH] += sin(a + 0.5) * 0.018 * q; _goal[Rig.LH] += sin(a + 0.9) * 0.018 * q; _goal[Rig.BEL] += sin(a * 0.5) * 5.0 * q; _goal[Rig.BAZ] += cos(a * 0.5) * 5.0 * q; _goal[Rig.LBEL] += sin(a * 0.5 + 1.0) * 5.0 * q
+		S.DODGE: _dodge_pose(); _fit_pose()
+		S.JUMP: _jump_pose(); _fit_pose()
 		S.VEIL:
 			for i in Rig.N: _goal[i] = _stance[i]
 			_goal[Rig.HY] = -0.35; _goal[Rig.CPIT] = 24
@@ -753,20 +851,30 @@ func _update_pose(dt: float) -> void:
 	if stop > 0.0 and st == S.REACT: shake_ = Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * 0.018
 	rig.offset = shake_ + Vector3(0, air, 0)
 	rig.apply_pose(_out, look, dt)
-	if rig.visible: game.fx.trail(self, st == S.ATTACK or st == S.EXEC, _trail_heat())
+	if rig.visible: game.fx.trail(self, st == S.ATTACK or st == S.EXEC or (st == S.SCENE and gaze != Vector3.ZERO and t < 1.15), _trail_heat())
 	rig.set_flash(glow)
+	if d.has("power"):
+		if not puppet and d.power == "heat": _cool -= dt; if _cool < 0.0 and power < 100.0: power = maxf(0.0, power - 5.0 * dt)
+		rig.set_heat(0.30 + power * 0.013 + (0.35 * sin(_idle * 9.0) + 0.35 if power >= 100.0 else 0.0) if d.power == "heat" else 0.4 + power * 0.4)
+	if rig.prop: rig.prop.visible = st in [S.ATTACK, S.SCENE] and _prop_shown()
+
+## The flask is in the left hand only while a move says so
+func _prop_shown() -> bool:
+	var m: Dictionary = mv if st == S.ATTACK else d.get(react, {})
+	return m.has("prop") and t >= m.prop[0] and t <= m.prop[1]
 
 func _trail_heat() -> Color:
 	var ty: String = mv.get("type", "")
 	if surge_t > 0.0 and ty == "": return tint * 1.6
 	if ty == "azure": return Color(0.25, 0.6, 1.0)
 	if ty == "crimson": return Color(1.0, 0.12, 0.05)
+	if power >= 1.0 and d.get("power", "") == "drink": return tint * 1.3
 	return d.trail
 
 func _locomotion(dt: float) -> void:
 	var lf := fwd(); var ls := Vector3(lf.z, 0, -lf.x)
 	_lv = _lv.lerp(Vector2(vel.dot(ls), vel.dot(lf)), 1.0 - exp(-14.0 * dt))
-	_gw = move_toward(_gw, 1.0 if st == S.GUARD else 0.0, dt / 0.09)
+	_gw = move_toward(_gw, 1.0 if st == S.GUARD else 0.0, dt / 0.06)
 	_sw = move_toward(_sw, 1.0 if sprinting else 0.0, dt / 0.18)
 	var sp := _lv.length()
 	var w := smoothstep(0.15, 1.6, sp)
@@ -804,8 +912,24 @@ func _locomotion(dt: float) -> void:
 	var q := 1.0 - w; var a := _idle * 1.7
 	_goal[Rig.HX] += sin(a) * 0.035 * q; _goal[Rig.HZ] += sin(a * 0.5 + 0.7) * 0.03 * q; _goal[Rig.HY] += -0.02 * absf(cos(a)) * q; _goal[Rig.HYAW] += sin(a + 0.6) * 4.0 * q; _goal[Rig.CYAW] += sin(a) * 5.0 * q; _goal[Rig.CROL] += sin(a + 0.4) * 2.5 * q
 	_goal[Rig.LBAZ] += sin(a + 2.6) * 10.0 * q * (1.0 - g); _goal[Rig.LBEL] += cos(a + 2.2) * 8.0 * q * (1.0 - g); _goal[Rig.BAZ] += sin(a + 1.0) * 9.0 * q * (1.0 - g); _goal[Rig.BEL] += cos(a + 1.0) * 7.0 * q * (1.0 - g); _goal[Rig.RAZ] += sin(a + 0.5) * 5.0 * q; _goal[Rig.LAZ] += sin(a + 2.0) * 7.0 * q; _goal[Rig.LH] += cos(a * 1.0) * 0.02 * q
+	match d.get("gait", ""):
+		"drunk": # never quite upright: the weight rolls in slow loops and every few steps goes the wrong way
+			var u := _idle * 1.25; var v := 1.0 - 0.45 * g
+			_goal[Rig.HX] += (sin(u) * 0.09 + sin(u * 2.3 + 1.0) * 0.03) * v; _goal[Rig.HZ] += sin(u * 0.7 + 2.0) * 0.06 * v; _goal[Rig.HY] -= (0.5 + 0.5 * sin(u * 2.0)) * 0.05 * v
+			_goal[Rig.HROL] += sin(u + 0.4) * 6.0 * v; _goal[Rig.CROL] += sin(u + 1.3) * 11.0 * v; _goal[Rig.CPIT] += cos(u * 0.7) * 7.0 * v; _goal[Rig.CYAW] += sin(u * 0.6) * 9.0 * v; _goal[Rig.LOOK] *= 0.75 + 0.25 * sin(u)
+			_goal[Rig.HX] += w * sin(_phase * 0.5) * 0.10; _goal[Rig.TILT] += w * sin(_phase * 0.5 + 0.5) * 7.0
+		"puppet": # held up by strings: hangs still, then a string twitches and a part snaps to a new place
+			var k := floori(_idle * 1.7); var v := 1.0 - 0.6 * g; var r := func(i: int) -> float: return (absi(hash(k * 13 + i)) % 1000) / 500.0 - 1.0
+			_goal[Rig.CROL] += r.call(1) * 9.0 * v; _goal[Rig.CYAW] += r.call(2) * 9.0 * v; _goal[Rig.HX] += r.call(3) * 0.05 * v; _goal[Rig.HY] -= absf(r.call(4)) * 0.07 * v; _goal[Rig.CPIT] += r.call(5) * 7.0 * v; _goal[Rig.LH] += r.call(6) * 0.13 * v; _goal[Rig.LAZ] += r.call(7) * 16.0 * v; _goal[Rig.HROL] += r.call(8) * 5.0 * v
+			_goal[Rig.HY] += w * 0.03 * absf(sin(_phase)); _goal[Rig.CROL] += w * 10.0 * sin(_phase); _goal[Rig.LH] += w * 0.14 * sin(_phase + 1.0)
+	if rig.chain: _goal[Rig.BEL] += _idle * 430.0 * (1.0 - g); _goal[Rig.BEL] = fposmod(_goal[Rig.BEL], 360.0) # the sickle never stops turning
 	# lean into starts, stops and turns
 	_goal[Rig.HPIT] += clampf(_acc.y * 0.55, -12, 12); _goal[Rig.CPIT] += clampf(_acc.y * 0.5, -12, 12); _goal[Rig.HROL] -= clampf(_acc.x * 0.5, -12, 12); _goal[Rig.CROL] -= clampf(_acc.x * 0.4, -10, 10)
+
+## The shared dodge and jump poses are written for a blade
+func _fit_pose() -> void:
+	if rig.fists: for c: int in [Rig.BAZ, Rig.LBAZ, Rig.BEL, Rig.LBEL]: _goal[c] = _stance[c]
+	if rig.chain: _goal[Rig.LEN] = 0.55; _goal[Rig.BEL] = fposmod(_idle * 700.0, 360.0); _goal[Rig.BAZ] = -20.0
 
 func _dodge_pose() -> void:
 	var k := clampf(t / DODGE_TIME, 0, 1); var a := sin(k * PI)

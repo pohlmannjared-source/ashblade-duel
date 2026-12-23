@@ -20,6 +20,8 @@ uniform vec3 emissive : source_color = vec3(0.0);
 uniform float emissive_energy = 0.0;
 uniform bool eye = false;
 uniform bool use_pattern = false;
+uniform bool use_heat = false;
+instance uniform float heat = 0.35; // how hot the burning parts of Hei Yan and Bai He are
 instance uniform vec4 flash_color : source_color = vec4(1.0, 1.0, 1.0, 0.0);
 
 void fragment() {
@@ -59,5 +61,5 @@ void fragment() {
 	float f = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
 	ALBEDO += base_color * f * sheen;
 	BACKLIGHT = base_color * transmission;
-	EMISSION = emissive * emissive_energy + flash_color.rgb * flash_color.a * (0.05 + 1.5 * f);
+	EMISSION = emissive * emissive_energy * (use_heat ? heat : 1.0) + flash_color.rgb * flash_color.a * (0.05 + 1.5 * f);
 }

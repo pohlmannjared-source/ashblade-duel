@@ -40,10 +40,15 @@ func _draw() -> void:
 			var nx := x + 16 if not fl else x; _text(Vector2(nx, 31), f.d.name, 21, Color(0.95, 0.91, 0.82), HORIZONTAL_ALIGNMENT_LEFT if not fl else HORIZONTAL_ALIGNMENT_RIGHT, bw)
 			for k in 2:
 				var c := Vector2(W * 0.5 + (44 + 22 * k) * (1 if fl else -1), 48); draw_circle(c, 7.5, Color(0, 0, 0, 0.65)); if f.wins > k: draw_circle(c, 5.5, Color(0.95, 0.72, 0.3))
+			match f.d.get("power", ""):
+				"heat": _bar(x + (0.0 if not fl else bw * 0.6), 87, bw * 0.4, 5, f.power / 100.0, Color(0.95, 0.36, 0.08) if f.power < 100.0 else Color(1.0, 0.45, 0.10).lerp(Color(1, 0.95, 0.7), 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.014)), fl)
+				"drink":
+					for k in int(Fighter.DRINK_CHARGES): var gc := Vector2((x + 46 + k * 16) if not fl else (x + bw - 30 - k * 16), 98); draw_circle(gc, 6, Color(0, 0, 0, 0.6)); draw_circle(gc, 4.2, f.tint if f.power > k else Color(0.25, 0.25, 0.25))
 			var ec: float = 1.0 - f.edge_cd / 5.0; var ex := x + 22 if not fl else x + bw - 6; draw_circle(Vector2(ex, 98), 8, Color(0, 0, 0, 0.6)); draw_arc(Vector2(ex, 98), 6, -PI / 2, -PI / 2 + TAU * ec, 24, Color(0.9, 0.88, 0.8, 1.0 if ec >= 1.0 else 0.45), 2.5)
 			if f.combo > 1: _text(Vector2(W * 0.06 if i == 0 else W * 0.94 - 200, H * 0.42), "%d HITS" % f.combo, 36, Color(1, 0.88, 0.6, clampf(f.combo_t * 2, 0, 1)), HORIZONTAL_ALIGNMENT_LEFT if i == 0 else HORIZONTAL_ALIGNMENT_RIGHT, 200)
 		_text(Vector2(W * 0.5 - 40, 56), str(game.round_n) if not game.training else "-", 26, Color(0.95, 0.9, 0.8), HORIZONTAL_ALIGNMENT_CENTER, 80)
 		if f2.st == Fighter.S.REACT and f2.react == "broken" and game.mode != "versus": _text(Vector2(0, H * 0.70), "%s   EXECUTE" % Binds.label(Binds.map.execute[0]), 28, Color(1, 0.35, 0.25), HORIZONTAL_ALIGNMENT_CENTER, W)
+	if show_fight and f1 and f1.st == Fighter.S.EXEC and f1.mv.has("follow") and f1.t <= f1.mv.follow[1]: _text(Vector2(0, H * 0.70), "%s   ELBOWS        %s   SLAM" % [Binds.label(Binds.map.light[0]), Binds.label(Binds.map.heavy[0])], 26, f1.tint, HORIZONTAL_ALIGNMENT_CENTER, W)
 	if show_fight and game.net.on: _text(Vector2(W * 0.5 - 60, 78), "%d ms" % game.net.ping(), 14, Color(0.8, 0.85, 0.8, 0.7), HORIZONTAL_ALIGNMENT_CENTER, 120)
 	if _bt > 0.0:
 		var a := clampf(_bt / _bl * 3.0, 0, 1); var gk := 1.0 + 0.25 * pow(clampf(_bt / _bl, 0, 1), 6)

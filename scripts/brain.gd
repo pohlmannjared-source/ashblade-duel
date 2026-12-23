@@ -45,6 +45,7 @@ class Cpu extends Brain:
 	var _answer := ""
 	var _strafe := 1.0
 	var _strafe_t := 0.0
+	var _roll_at := 9.0
 	var _combo := 0
 	var _last := ""
 	## 0..0.5: how much the opponent just sits there and defends. The CPU answers that with more grabs and held-back heavies.
@@ -60,7 +61,15 @@ class Cpu extends Brain:
 		if passive: out.guard = block; return out
 		if f.stats.parries != _pn: _pn = f.stats.parries; _guard_t = 0.0 # let go, ready to press again
 		var to := f.to_foe(); var dist := f.dist(); var side := Vector3(to.z, 0, -to.x)
+		var rng: float = f.d.get("range", 3.1); var er: Array = f.d.get("edge_range", [5.5, 99.0])
 		_guard_t -= dt; _plan_t -= dt; _strafe_t -= dt
+		if f.st == Fighter.S.EXEC: # carry a throw on
+			if f.mv.has("follow") and f._buf == "" and f.t > f.mv.follow[0] + 0.1 and randf() < dt * (4.0 + 8.0 * skill): f.press("light" if randf() < 0.5 else "heavy")
+			return out
+		if f.st == Fighter.S.REACT and f.react == "knock" and f.t < 1.0: # on the ground: roll away or wait to get up
+			if f.t < 0.3: _roll_at = randf_range(0.5, 0.8) if randf() < 0.25 + 0.35 * skill else 9.0
+			elif f.t > _roll_at: _roll_at = 9.0; out.mv = side * (_strafe if _strafe != 0.0 else 1.0); f.press("dodge")
+			return out
 		if _strafe_t <= 0.0: _strafe_t = randf_range(0.7, 2.0); _strafe = [-1.0, 1.0, 0.0].pick_random()
 		# --- defence: notice an attack after a reaction delay, decide once per attack
 		var key := foe.move + str(foe.seq) + "/" + str(foe.stats.hits + f.stats.blocks + f.stats.parries) if foe.st == Fighter.S.ATTACK else ""
@@ -80,6 +89,7 @@ class Cpu extends Brain:
 				elif r < 0.42 + 0.33 * skill: _answer = "guard"
 				elif r < 0.60 + 0.30 * skill: _answer = "dodge"
 				else: _answer = "none"
+				if f.st == Fighter.S.REACT and Fighter.BREAK_FROM.has(f.react) and randf() > 0.08 + 0.34 * skill: _answer = "none" # caught in a combo: reacting is harder
 			match _answer:
 				"guard": _guard_t = 0.25
 				"parry":
@@ -91,14 +101,14 @@ class Cpu extends Brain:
 		if _guard_t > 0.0: out.guard = true; return out
 		# trade blows: answer straight out of a block, parry or clash
 		if f.st == Fighter.S.REACT and (f.react.begins_with("parry") or f.react.begins_with("blockstun") or f.react == "clash"):
-			if f._buf == "" and f.t > 0.08 and dist < 3.2 and foe.attack_type() != "crimson" and randf() < dt * (3.0 + 9.0 * skill): _combo = randi_range(1, 3); f.press("light" if randf() < 0.75 else "heavy")
+			if f._buf == "" and f.t > 0.08 and dist < rng + 0.1 and foe.attack_type() != "crimson" and randf() < dt * (3.0 + 9.0 * skill): _combo = randi_range(1, 3); f.press("light" if randf() < 0.75 else "heavy")
 			return out
 		if f.st == Fighter.S.JUMP:
 			if f.vy < 1.5 and f._buf == "" and dist < 3.4: f.press("light" if randf() < 0.5 else "heavy")
 			out.mv = to; return out
 		# --- offence
 		if f.st == Fighter.S.ATTACK:
-			if f.t > f.mv.cancel - 0.12 and _combo > 0 and dist < 3.4 and f._buf == "":
+			if f.t > f.mv.cancel - 0.12 and _combo > 0 and dist < rng + 0.3 and f._buf == "":
 				_combo -= 1
 				if foe.guarding and dist < 2.3 and randf() < 0.12 + 0.22 * skill: _combo = 0; f.press("execute")
 				else: _hit(f, _combo == 0 and randf() < 0.55)
@@ -110,22 +120,29 @@ class Cpu extends Brain:
 			if dist < 3.0: f.press("heavy")
 			else: out.mv = to; out.sprint = true
 			return out
-		if not f.can_act(): return out
+		if not f.can_act():
+			if f.st == Fighter.S.REACT and (f.react == "knock" or f.rolling()): out.mv = -to
+			return out
 		if _plan_t <= 0.0:
 			_plan_t = randf_range(0.25, 1.0) * lerpf(1.6, 0.6, skill); var r := randf()
 			if f.essence >= 100.0 and dist < 5.0 and randf() < 0.2 + 0.5 * skill: f.press("surge"); _plan = "rush"; return out
 			if foe.st == Fighter.S.REACT and foe.react == "knock": _plan = "wait"
 			elif dist < 5.0 and randf() < (0.30 + 0.35 * skill if foe.st == Fighter.S.GUARD else 0.07 + (0.4 + skill) * _turtling(foe)): _plan = "grab"
-			elif dist > 5.5 and f.edge_cd <= 0.0 and r < 0.35: _plan = "edge"
+			elif dist > er[0] and dist < er[1] and f.edge_cd <= 0.0 and r < 0.35 and not (f.power >= 1.0 and f.d.get("power", "") == "drink"): _plan = "edge"
 			elif f.qi > 62.0 and r < 0.22 + 0.10 * skill: _plan = "azure" if randf() < 0.55 else "crimson"
 			elif r < 0.62 + 0.18 * skill: _plan = "rush"
 			elif r < 0.87 and dist > 2.0 and dist < 6.0: _plan = "leap"
 			elif r < 0.95: _plan = "circle"
 			else: _plan = "retreat"
+			if f.rig.chain and dist < 1.9 and _plan in ["rush", "circle"] and randf() < 0.45: _plan = "retreat" # needs room to swing
+			if f.power >= 100.0 and f.d.get("power", "") == "heat" and _plan in ["circle", "retreat", "leap"]: _plan = "burst"
 		match _plan:
 			"rush":
-				if dist < 3.1: _combo = randi_range(0, f.d.light.size() - 1) if randf() < 0.85 else 0; _hit(f, randf() > 0.75); _plan = "circle"; _plan_t = randf_range(0.5, 1.4) * lerpf(1.4, 0.6, skill)
+				if dist < rng: _combo = randi_range(0, f.d.light.size() - 1) if randf() < 0.85 else 0; _hit(f, randf() > 0.75); _plan = "circle"; _plan_t = randf_range(0.5, 1.4) * lerpf(1.4, 0.6, skill)
 				else: out.mv = (to + side * _strafe * 0.25).normalized(); out.sprint = dist > 6.0; _plan_t = maxf(_plan_t, 0.1)
+			"burst":
+				if dist < rng: f.press("heavy"); _plan = "circle"; _plan_t = 0.7
+				else: out.mv = to; _plan_t = maxf(_plan_t, 0.1)
 			"grab":
 				if dist < 2.3: f.press("execute"); _plan = "circle"; _plan_t = 0.6
 				else: out.mv = to; _plan_t = maxf(_plan_t, 0.1)
@@ -134,7 +151,9 @@ class Cpu extends Brain:
 				else: out.mv = to; _plan_t = maxf(_plan_t, 0.1)
 			"edge": f.press("edge"); _plan = "circle"; _plan_t = 0.7
 			"leap": f.press("jump"); out.mv = to; _plan = "rush"; _plan_t = 0.9
-			"circle": out.mv = side * _strafe * 0.8 + to * clampf(dist - 3.6, -1, 1) * 0.6
+			"circle": out.mv = side * _strafe * 0.8 + to * clampf(dist - rng - 0.5, -1, 1) * 0.6
 			"retreat": out.mv = (-to + side * _strafe * 0.5).normalized() if dist < 6.0 else side * _strafe
-			"wait": out.mv = -to * 0.5 if dist < 3.0 else side * _strafe * 0.5
+			"wait":
+				if foe.st != Fighter.S.REACT or foe.t > 1.0: _plan_t = 0.0 # they are getting up
+				out.mv = -to * 0.5 if dist < 3.0 else side * _strafe * 0.5
 		return out

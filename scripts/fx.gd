@@ -105,7 +105,7 @@ func clear_trails() -> void:
 	for k in _trails: _trails[k].h.clear(); _trails[k].im.clear_surfaces()
 func trail(f: Fighter, on: bool, col: Color) -> void:
 	_trail(f, f, f.rig.grip_w, f.rig.tip, on, col)
-	if f.rig.weapon2: _trail(f, f.rig, f.rig.grip2_w, f.rig.tip2, on, col)
+	if f.rig.two: _trail(f, f.rig, f.rig.grip2_w, f.rig.tip2, on, col)
 func _trail(f: Fighter, key: Object, grip: Vector3, tip: Vector3, on: bool, col: Color) -> void:
 	if not _trails.has(key):
 		var mi := MeshInstance3D.new(); var im := ImmediateMesh.new(); mi.mesh = im; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mi.extra_cull_margin = 100
@@ -113,7 +113,7 @@ func _trail(f: Fighter, key: Object, grip: Vector3, tip: Vector3, on: bool, col:
 	var tr: Dictionary = _trails[key]; var h: Array = tr.h
 	tr.time += get_process_delta_time()
 	if f.stop <= 0.0:
-		var b := grip.lerp(tip, 0.35)
+		var b := grip.lerp(tip, 0.35 if not f.rig.chain else 0.72)
 		h.append([b, tip, on, 0.0])
 		for s in h: s[3] += get_process_delta_time()
 	while h.size() > 15 or (h.size() > 0 and h[0][3] > 0.17): h.pop_front()

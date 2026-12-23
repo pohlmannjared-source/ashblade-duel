@@ -2,6 +2,8 @@
 
 ![Yan Shuang facing Wei Shan in the moonlit arena](docs/duel.png)
 
+![Character select with all six fighters](docs/select.png)
+
 ## Download and play
 
 Windows only. Get `AshbladeDuel.zip` from the **Releases** section of this page, unzip it and run `AshbladeDuel.exe`. Nothing to install. Windows may warn about an unknown publisher, because the game is not signed: choose More info, then Run anyway.
@@ -26,11 +28,16 @@ Open `project.godot` in Godot 4.7 and press F5.
 | Pause, attack timings, training dummy, fullscreen | Esc, F1, F2, F11 | Start |
 
 The layout follows Phantom Blade Zero's PC and Xbox defaults. These are the defaults. **Controls**, in the main and pause menus, rebinds any of them. The gamepad column applies to every pad.
+
+On the fighter select screen: left/right or the mouse to move, Enter, click or A to choose, Esc or B to go back. The last tile picks at random. In local versus both players choose at once, player 2 with the gamepad.
 If an input is already used, the two actions swap. Esc always pauses. Choices are saved in `user://settings.cfg`.
 
 **Rules.** Blocking and skills spend Qi (blue bar); at zero your guard breaks and a heavy attack executes you.
 Blue glint: parry or dodge. Red glint: dodge only. Doing either perfectly is a Veilstep: you reappear behind the attacker.
 Dodging or guarding interrupts your own attack at any point except the blow itself, and the combo carries on afterwards.
+Attacking out of a sprint gives a dash attack, once per dash: attacks after it carry on the normal combo until you dash again.
+**Hit in a combo:** a new press of guard or dodge breaks out, so you can parry, block or dodge the next blow. It costs Qi (6 for guard, 14 for dodge) and half as much again each further time in the same combo; without the Qi the combo goes through. A parry straight out of a hit only saves you: no Qi back and no stagger. There is no way out of a launch, a knockdown, a broken guard or your own parried blow.
+**Knocked down:** you are safe on the ground, but only until just after your feet land. From then on guard, dodge, attack or moving gets you up at once. Press dodge while lying down to roll left or right instead: safe at the start, open at the end.
 Every parry needs its own press: hold guard after one and the next hit is only blocked. For 0.8 s after a parry the window for the next is a little wider.
 A **grab** goes through guard and parry, and loses to a dodge, a jump or any attack. Two grabs push each other off.
 **Hold heavy** to keep the blow back for up to about half a second and catch an early parry. Guard or dodge calls it off.
@@ -43,12 +50,12 @@ Two equal blows that meet clash. Hits, parries and Veilsteps fill the gold bar; 
 - `scripts/brain.gd`: CPU behaviour. `scripts/materials.gd`: fighter colours and surfaces. `scripts/arena.gd`: light, fog, quality presets
 
 ## Checks (Git Bash, from this folder)
-- `-- --input only=depth`: grabs, held heavies and single-press parries. `-- --sim turtle=1 a=0 b=1 s2=.6 rounds=6`: a bot that only sits and parries against the CPU; it should lose
+- `-- --input only=depth`: grabs, held heavies and single-press parries. `-- --sim turtle=1 a=0 b=1 s2=.6 rounds=6`: a bot that only sits and parries against the CPU; it should lose nearly every round. `turtle=mash` taps guard without pause and should lose them all
 - `bash tools/sim.sh "1 .5 .5 10" "2 .5 .5 10"`: CPU vs CPU balance (seed, skill 1, skill 2, rounds)
 - `bash tools/sheet.sh crane:l1,l2,h1:out`: pose sheet of any moves, saved to `shots/out.png`
 - `bash tools/reel.sh "who=crane seq=light,light,heavy out=name"`: filmstrip of real in-game motion
 - Run Godot with `-- --contact`: when each blow really lands, compared with its window in `moves.gd`
-- Run Godot with `-- --input` (controls test), `-- --rebind` (custom controls test), `-- --tour` (screenshots) or `-- --bench q=2` (performance)
+- Run Godot with `-- --input` (controls test), `-- --dash` (one dash attack per dash), `-- --ground` (getting up and the side roll), `-- --answer who=0` (can every blow of a combo be answered?), `-- --answer rules=1` (the limits of that), `-- --rebind` (custom controls test), `-- --tour` (screenshots) or `-- --bench q=2` (performance)
 - `bash tools/build.sh crane rakshasa arena`: rebuild models with Blender after editing `tools/*.py`
 
 ## Online duels over Hamachi
@@ -57,7 +64,7 @@ Both players need the same copy of the game, Hamachi running, and to be in the s
 
 1. Host: Online duel (Hamachi) > Host a duel. Read out the address shown, or press Copy address.
 2. Friend: Online duel (Hamachi) > type that address > Join.
-3. Each player picks their own fighter (both may pick the same one; the second wears other colours). The host presses Start the duel. After a match both return to this screen.
+3. Both land on the fighter select screen and see each other's cursor. The duel starts by itself once both have chosen (both may pick the same fighter; the second wears other colours). After a match both return to this screen. Both PCs need the same version of the game.
 
 If Windows asks about the firewall, allow the game on both private and public networks, since Hamachi often counts as public. The game uses UDP port 27800. No router setup is needed.
 
@@ -68,5 +75,8 @@ Each PC runs its own fighter, and whoever is being attacked decides the outcome 
 - **Wei Shan, the Ash Crane** (`CRANE`): long sword, longest reach, kicks and thrusts.
 - **Tie Luo, the Iron Rakshasa** (`RAKSHASA`): great blade, slow, most health, attacks that shrug off light blows.
 - **Yan Shuang, the Frost Swallow** (`SWALLOW`): two short sabers. Shortest reach and least health, but the fastest hands: five-part light string, spins where left and right strike in turn, and a thrown pair of crossed cuts for Phantom Edge.
+- **Hei Yan, the Ember Fist** (`EMBER`): bronze gauntlets, short reach, armoured heavies. Landing blows builds heat (orange bar), which cools when idle; at full heat the next heavy attack is one explosive palm. After a grab lands, press light for elbows or heavy for a slam.
+- **Bai He, the Drunken Immortal** (`IMMORTAL`): spear and wine gourd. Several moves sway under high swings. Phantom Edge is a drink: it restores some Qi and strengthens the next four blows, but leaves Bai He open while drinking.
+- **Mo Lian, the Hollow Puppeteer** (`PUPPETEER`): a sickle on a long chain. Longest reach, weaker up close. Phantom Edge is a hook that drags the opponent in; if it is parried, Mo Lian is dragged instead.
 
-`Moves.ROSTER` lists them. In `moves.gd`, a hit's last value can be `"l"` (left blade) or `"b"` (either), and `both = 1` in a key mirrors the right arm onto the left. The model is `tools/fighter_swallow.py`, the sabers are in `tools/weapons.py`. Balance runs: `tools/sim.sh "seed .6 .6 rounds a b"` with a and b as fighter numbers 0 to 2.
+`Moves.ROSTER` lists them. In `moves.gd`, a hit's last value can be `"l"` (left blade) or `"b"` (either), and `both = 1` in a key mirrors the right arm onto the left. The last three fighters' moves are in `scripts/masters.gd`, their weapons in `tools/weapons2.py`, and the chain is `scripts/chain_links.gd`. Each model is `tools/fighter_<name>.py`. Balance runs: `tools/sim.sh "seed .6 .6 rounds a b"` with a and b as fighter numbers 0 to 5, or `tools/matrix.sh rounds seed skill "3 0" "3 1"` for several pairings at once.

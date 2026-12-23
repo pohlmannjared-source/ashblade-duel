@@ -3,7 +3,7 @@ class_name Rig extends Node3D
 ## then simulates coat, hair, scarf and cape. Space: root at the feet, +Z forward, +X = the fighter's left.
 ## Angles in degrees, azimuth 0 = straight ahead, + = to the left. Lengths in metres at scale 1.
 
-enum {HX, HY, HZ, HYAW, HPIT, HROL, CYAW, CPIT, CROL, RAZ, RR, RH, BAZ, BEL, LAZ, LR, LH, L2H, LFX, LFZ, LFL, LFY, RFX, RFZ, RFL, RFY, SPIN, LOOK, AIR, FLIP, TILT, LBAZ, LBEL, N}
+enum {HX, HY, HZ, HYAW, HPIT, HROL, CYAW, CPIT, CROL, RAZ, RR, RH, BAZ, BEL, LAZ, LR, LH, L2H, LFX, LFZ, LFL, LFY, RFX, RFZ, RFL, RFY, SPIN, LOOK, AIR, FLIP, TILT, LBAZ, LBEL, LEN, ELB, LELB, N}
 const CH := {
 	hx = HX, hy = HY, hz = HZ, hyaw = HYAW, hpit = HPIT, hrol = HROL, # hip offset and rotation
 	cyaw = CYAW, cpit = CPIT, crol = CROL,                            # chest rotation
@@ -11,7 +11,9 @@ const CH := {
 	laz = LAZ, lr = LR, lh = LH, l2h = L2H,                           # free hand; l2h = 1 puts it on the hilt
 	lfx = LFX, lfz = LFZ, lfl = LFL, lfy = LFY, rfx = RFX, rfz = RFZ, rfl = RFL, rfy = RFY, # feet: x, z, lift, yaw
 	spin = SPIN, look = LOOK,
-	lbaz = LBAZ, lbel = LBEL,                                         # direction of the second blade, in the left hand
+	lbaz = LBAZ, lbel = LBEL,                                         # direction of the second blade, in the left hand. Bare fists: baz/lbaz roll the forearm (0 = thumb up, 90 / -90 = palm down), bel/lbel bend the wrist back
+	len = LEN,                                                        # chain weapons: metres of chain between the hand and the head
+	elb = ELB, lelb = LELB,                                           # 1 = that elbow points forwards, for elbow strikes
 	air = AIR, flip = FLIP, tilt = TILT}                              # whole body: height off the ground, somersault (+ = forwards) and cartwheel around the hips
 const ANGLES := [HYAW, CYAW, RAZ, BAZ, BEL, LAZ, LFY, RFY, SPIN, FLIP, TILT, LBAZ, LBEL]
 const DL := Vector3(0.72, -0.69, 0.0)
@@ -20,6 +22,10 @@ var sk: Skeleton3D
 var model: Node3D
 var weapon: Node3D
 var weapon2: Node3D         ## the left-hand blade, for fighters who carry two
+var prop: Node3D            ## something held in the left hand now and then
+var fists := false          ## fights bare-handed: both arms strike, no weapon model
+var chain: ChainLinks       ## the weapon hangs on a chain of changing length
+var two := false            ## both hands strike
 var s := 1.0
 var grip_gap := 0.1
 var blade_from := 0.1
@@ -48,7 +54,9 @@ var _prev_h := {R = Vector3(0, 0, 1), L = Vector3(0, 0, 1)}
 var _wide := 1.0
 var _fresh := true
 
-func setup(who: String, weapon_name: String, dual := false) -> void:
+func setup(d: Dictionary) -> void:
+	var who: String = d.model; var dual: bool = d.get("dual", false)
+	fists = d.get("fists", false); two = dual or fists; grip_gap = d.gap; blade_from = d.blade[0]; blade_to = d.blade[1]
 	var meta: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/models/%s.json" % who))
 	model = load("res://assets/models/%s.glb" % who).instantiate()
 	add_child(model)
@@ -57,10 +65,9 @@ func setup(who: String, weapon_name: String, dual := false) -> void:
 	for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		mi.extra_cull_margin = 1.5
 		mi.lod_bias = 1.0; mi.layers = 3
-	weapon = load("res://assets/models/%s.glb" % weapon_name).instantiate()
-	add_child(weapon)
-	Mats.apply(weapon, who)
-	for mi: MeshInstance3D in weapon.find_children("*", "MeshInstance3D", true, false): mi.layers = 3
+	if not fists: weapon = _part(d.weapon, who)
+	if d.has("prop"): prop = _part(d.prop, who); prop.visible = false
+	if d.get("chain", false): chain = ChainLinks.new(); add_child(chain); chain.setup(who)
 	if dual: weapon2 = weapon.duplicate(); add_child(weapon2)
 	for i in sk.get_bone_count():
 		_g0.append(sk.get_bone_global_rest(i)); _loc0.append(sk.get_bone_rest(i)); _par.append(sk.get_bone_parent(i))
@@ -80,11 +87,18 @@ func setup(who: String, weapon_name: String, dual := false) -> void:
 		for i in ids.size(): len_.append(pts[i].distance_to(pts[i + 1]))
 		_chains.append({ids = ids, rest = pts, len = len_, parent = _b[c.parent], kind = c.kind, stiff = float(c.stiff), p = pts.duplicate(), q = pts.duplicate()})
 
+func _part(file: String, who: String) -> Node3D:
+	var n: Node3D = load("res://assets/models/%s.glb" % file).instantiate(); add_child(n); Mats.apply(n, who)
+	for mi: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false): mi.layers = 3
+	return n
+
 func _v(a: Array) -> Vector3: return Vector3(a[0], a[1], a[2])
 
 func J(n: String) -> Vector3: return _j[n]
 
-func reset_cloth() -> void: _fresh = true
+func reset_cloth() -> void:
+	_fresh = true
+	if chain: chain.fresh = true
 
 static func _frame(x: Vector3, y: Vector3) -> Basis:
 	x = x.normalized()
@@ -165,12 +179,19 @@ func apply_pose(p: PackedFloat32Array, look_at_w: Vector3, dt: float) -> void:
 	var laz := deg_to_rad(p[LAZ])
 	var lgrip := axis + Vector3(sin(laz) * p[LR], p[LH], cos(laz) * p[LR]) * s
 	lgrip = lgrip.lerp(grip - blade * grip_gap, p[L2H])
-	var hand_dir := _arm("R", -1.0, grip, blade, 1.0, chest, cb, spin)
+	var hand_dir := Vector3.ZERO
+	if fists:
+		var fr := _fist("R", -1.0, grip, p[BAZ], p[BEL], p[ELB], chest, cb, spin); var fl := _fist("L", 1.0, lgrip, p[LBAZ], p[LBEL], p[LELB], chest, cb, spin)
+		var gw := sk.global_transform * Transform3D(spin, Vector3.ZERO)
+		base = gw * fr[0]; tip = gw * fr[1]; base2 = gw * fl[0]; tip2 = gw * fl[1]; grip_w = base; grip2_w = base2
+	else: hand_dir = _arm("R", -1.0, grip, blade, 1.0, chest, cb, spin)
 	var blade2 := blade; var hold2 := p[L2H]
-	if weapon2:
+	var holding: bool = prop != null and prop.visible
+	if weapon2 or holding:
 		var a2 := deg_to_rad(p[LBAZ]); var e2 := deg_to_rad(p[LBEL])
 		blade2 = Vector3(sin(a2) * cos(e2), sin(e2), cos(a2) * cos(e2)); hold2 = 1.0
-	var hand_dir2 := _arm("L", 1.0, lgrip, blade2, hold2, chest, cb, spin)
+	var hand_dir2 := Vector3.ZERO
+	if not fists: hand_dir2 = _arm("L", 1.0, lgrip, blade2, hold2, chest, cb, spin)
 	# --- legs
 	for side in 2:
 		var sfx := "L" if side == 0 else "R"
@@ -199,14 +220,19 @@ func apply_pose(p: PackedFloat32Array, look_at_w: Vector3, dt: float) -> void:
 		if n.contains("_"): continue
 		var pi := _par[i]
 		sk.set_bone_pose(i, (_g[pi].affine_inverse() * _g[i]) if pi >= 0 else _g[i])
-	var wx := spin * _frame(blade, hand_dir)
-	weapon.transform = Transform3D(Basis(wx.y, wx.x, -wx.z), spin * grip)
 	var gt := sk.global_transform
+	if not fists:
+		var wx := spin * _frame(blade, hand_dir); var head_at := grip
+		if chain: head_at = grip + blade * p[LEN]; head_at.y = maxf(head_at.y, 0.07 - p[AIR]); blade = (head_at - grip).normalized() if p[LEN] > 0.05 else blade
+		weapon.transform = Transform3D(Basis(wx.y, wx.x, -wx.z), spin * head_at)
+		grip_w = gt * (spin * grip); tip = gt * (spin * (head_at + blade * blade_to)); base = gt * (spin * (grip + blade * (p[LEN] * blade_from if chain else blade_from)))
+		if chain: chain.update(grip_w, gt * (spin * head_at), gt * (spin * lgrip), wind, get_parent_node_3d().global_position.y + 0.02, dt)
+	if holding:
+		var w3 := spin * _frame(blade2, hand_dir2); prop.transform = Transform3D(Basis(w3.y, w3.x, -w3.z), spin * lgrip)
 	if weapon2:
 		var w2 := spin * _frame(blade2, hand_dir2)
 		weapon2.transform = Transform3D(Basis(w2.y, w2.x, -w2.z), spin * lgrip)
 		tip2 = gt * (spin * (lgrip + blade2 * blade_to)); base2 = gt * (spin * (lgrip + blade2 * blade_from)); grip2_w = gt * (spin * lgrip)
-	tip = gt * (spin * (grip + blade * blade_to)); base = gt * (spin * (grip + blade * blade_from)); grip_w = gt * (spin * grip)
 	for i in 2: foot_w[i] = gt * _g[_b["foot.L" if i == 0 else "foot.R"]].origin; knee_w[i] = gt * _g[_b["shin.L" if i == 0 else "shin.R"]].origin
 	chest_w = gt * (spin * (chest + cb * Vector3(0, 0.12 * s, 0))); head_w = gt * (spin * (head + Vector3(0, 0.1 * s, 0)))
 	_cloth(dt)
@@ -258,6 +284,31 @@ func _arm(sfx: String, sg: float, grip: Vector3, blade: Vector3, hold: float, ch
 	if out.length() > 0.15: _prev_h[sfx] = out.normalized()
 	return _prev_h[sfx]
 
+## An arm that ends in a bare hand. The hand follows the forearm; roll turns it and bend tips it back for a palm strike.
+## Returns the elbow and the knuckles, which is what strikes.
+func _fist(sfx: String, sg: float, grip: Vector3, roll: float, bend: float, elbow_out: float, chest: Vector3, cb: Basis, spin: Basis) -> Array[Vector3]:
+	var m := Vector3(sg, 1, 1)
+	var j_cl := J("clav.L") * m; var j_ua := J("uparm.L") * m; var j_fo := J("foarm.L") * m; var j_ha := J("hand.L") * m
+	var cl := chest + cb * (j_cl - J("chest")); var r_cl := j_ua - j_cl; var sh := cl + cb * r_cl
+	var nd := (cb * r_cl.normalized() + (grip - sh).normalized() * 0.42 + Vector3(0, maxf(0.0, grip.y - sh.y) * 0.5, 0)).normalized()
+	var cd := Basis(Quaternion((cb * r_cl).normalized(), nd)) * cb
+	_put("clav." + sfx, spin * cd, spin * cl); sh = cl + cd * r_cl
+	var la: float = J("uparm.L").distance_to(J("foarm.L")); var lb: float = J("foarm.L").distance_to(J("hand.L"))
+	var over := clampf((grip.y - sh.y) / (0.4 * s), 0.0, 1.0)
+	var pole := cb * Vector3(sg * (0.55 + 0.5 * over), -0.8 + 0.7 * over, -0.45 + 0.4 * over).lerp(Vector3(sg * 0.45, 0.10, 1.1), elbow_out)
+	var wr := grip - (grip - sh).normalized() * 0.09 * s
+	var el := _elbow(sh, wr, la, lb, pole)
+	wr = grip - (grip - el).normalized() * 0.09 * s; el = _elbow(sh, wr, la, lb, pole)
+	var w2 := el + (wr - el).normalized() * lb; var fd := (w2 - el).normalized()
+	var ref := Vector3.UP * (1.0 - absf(fd.y)) - cb.z * fd.y
+	var thumb := (ref - fd * ref.dot(fd)).normalized().rotated(fd, -deg_to_rad(roll)); var back := fd.cross(thumb) * -sg
+	var h := fd * cos(deg_to_rad(bend)) + back * sin(deg_to_rad(bend))
+	var side := pole - (w2 - sh).normalized() * pole.dot((w2 - sh).normalized())
+	_put("uparm." + sfx, spin * _frame(el - sh, side) * _frame(j_fo - j_ua, Vector3.FORWARD).transposed(), spin * sh)
+	_put("foarm." + sfx, spin * _frame(fd, side.normalized().lerp(-thumb, 0.55)) * _frame(j_ha - j_fo, Vector3.FORWARD).transposed(), spin * el)
+	_put("hand." + sfx, spin * _frame(h, thumb) * _frame(DL * m, Vector3.BACK).transposed(), spin * w2)
+	return [el - fd * 0.05 * s, w2 + fd * 0.17 * s]
+
 func _cloth(dt: float) -> void:
 	var gt := sk.global_transform
 	var gi := gt.affine_inverse()
@@ -305,6 +356,7 @@ func _cloth(dt: float) -> void:
 			np.y = maxf(np.y, floor_y)
 			var dir := np - a
 			dir = dir.normalized() if dir.length_squared() > 1e-9 else rd.normalized()
+			if c.kind == "hair" and dir.y > 0.35: dir.y = 0.35; dir = dir.normalized() # hair whips out, but never stands on end
 			np = a + dir * ln[i]
 			# a hard cap on speed keeps teleports and 720 spins from exploding the cloth
 			if np.distance_squared_to(Q[i + 1]) > 0.36: Q[i + 1] = np - (np - Q[i + 1]).limit_length(0.1)
@@ -332,3 +384,9 @@ func set_flash(c: Color) -> void:
 	_flash = c
 	if _meshes.is_empty(): _meshes = model.find_children("*", "MeshInstance3D", true, false)
 	for m: MeshInstance3D in _meshes: m.set_instance_shader_parameter("flash_color", c)
+var _heat := -1.0
+## How brightly the burning parts glow
+func set_heat(h: float) -> void:
+	if absf(h - _heat) < 0.01: return
+	_heat = h
+	for n: Node3D in [model, prop]: if n: for m: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false): m.set_instance_shader_parameter("heat", h)

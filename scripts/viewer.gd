@@ -5,7 +5,7 @@ func _ready() -> void:
 	var who := a[0] if a.size() else "crane"
 	var out := a[1] if a.size() > 1 else "shots/view"
 	var n: Node3D = load("res://assets/models/%s.glb" % who).instantiate()
-	add_child(n); Mats.apply(n, "rakshasa" if who.contains("rak") or who.contains("dao") else ("swallow" if who in ["swallow", "yan"] else "crane"))
+	add_child(n); Mats.apply(n, {dao = "rakshasa", jian = "crane", yan = "swallow", spear = "immortal", flask = "immortal", kama = "puppeteer"}.get(who, who))
 	var we := WorldEnvironment.new(); var e := Environment.new(); we.environment = e; add_child(we)
 	e.background_mode = Environment.BG_COLOR; e.background_color = Color(0.16, 0.17, 0.19)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; e.ambient_light_color = Color(0.6, 0.68, 0.8); e.ambient_light_energy = 0.7

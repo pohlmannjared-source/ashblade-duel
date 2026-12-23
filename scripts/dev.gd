@@ -64,6 +64,115 @@ func _place(p: Fighter, o: Fighter, gap: float) -> void:
 	_mouse(MOUSE_BUTTON_RIGHT, false); p._to_move(); o._to_move(); p.air = 0.0; o.air = 0.0; p.invuln = 0.0; o.invuln = 0.0; p.hp = p.d.hp; o.hp = o.d.hp; p.qi = p.d.qi; o.qi = o.d.qi; p.vel = Vector3.ZERO; o.vel = Vector3.ZERO
 	p.position = Vector3(0, 0, gap / 2); o.position = Vector3(0, 0, -gap / 2); p.yaw = PI; o.yaw = 0.0; await _wait(0.4)
 ## Grabs, held-back heavies, and one press for every parry
+## Takes the first blows of a move, then answers the next one: --answer who=0. Lists every blow that could not be parried or dodged.
+class Answer extends Brain:
+	var mode := "parry"
+	var take := 1              ## blows to take first
+	var got := 0
+	var tried := false
+	func think(f: Fighter, _dt: float) -> Dictionary:
+		var out := {mv = Vector3.ZERO, guard = false, sprint = false}; var th := f.foe.threat()
+		if got >= take and th < (0.09 if mode == "parry" else 0.12):
+			if mode == "parry": out.guard = true; tried = true
+			elif not tried: f.press("dodge"); tried = true
+			if mode == "dodge": out.mv = Vector3(1, 0, 0)
+		return out
+## The limits of breaking out of a hit: --answer rules=1
+func _break_rules() -> void:
+	g._menu.visible = false; g.pick = 0; g.start_match("training"); await _wait(1.8); var p: Fighter = g.f1; var o: Fighter = g.f2; var hb := Hold.new(); p.brain = hb
+	var struck := func(kind: String, fresh := true) -> void:
+		if fresh: p._breaks = 0; p._hurt_t = 0.0; p.qi = p.d.qi
+		hb.on = false; p._to_move(); p.air = 0.0; p.hp = p.d.hp; p._buf = ""; p.position = Vector3(0, 0, 0.9); o.position = Vector3(0, 0, -0.9); p.yaw = PI; await _frames(); await _frames(); p.take_hit(o, 10.0, 2.0, kind, "normal", p.position + Vector3.UP); await _wait(0.12)
+	await struck.call("light"); var q := p.qi; hb.on = true; await _wait(0.05); _expect("guard breaks out of a light hit", p.st == Fighter.S.GUARD); var c1 := q - p.qi
+	await struck.call("light", false); q = p.qi; hb.on = true; await _wait(0.05); _expect("the second time costs more: %.0f, then %.0f Qi" % [c1, q - p.qi], p.st == Fighter.S.GUARD and q - p.qi > c1 + 1.0)
+	await struck.call("light"); q = p.qi; p.press("dodge"); await _wait(0.05); _expect("so does dodge, for %.0f Qi" % (q - p.qi), p.st == Fighter.S.DODGE and q - p.qi > 12.0)
+	await struck.call("light"); p.qi = 3.0; hb.on = true; p.press("dodge"); await _wait(0.1); _expect("not without Qi", p.st == Fighter.S.REACT)
+	await struck.call("light"); hb.on = true; p.guard_t = 9.0; p._pressed = true; await _wait(0.1); _expect("holding guard is not enough, it takes a new press", p.st == Fighter.S.REACT)
+	for k: String in ["launch", "knock"]: await struck.call(k); hb.on = true; p.press("dodge"); await _wait(0.1); _expect("no way out of a %s" % k, p.st == Fighter.S.REACT); await _wait(1.6)
+	for r: String in ["broken", "recoil", "veiled"]: await struck.call("light"); p.do_react(r); await _wait(0.1); hb.on = true; p.press("dodge"); await _wait(0.1); _expect("nor out of being %s" % r, p.st == Fighter.S.REACT and p.react == r)
+	await struck.call("light"); hb.on = true; await _wait(0.06); hb.on = false; await _wait(1.8); _expect("cheap again after a while", p._breaks == 0)
+	get_tree().quit()
+## Taps guard as fast as fingers go and nothing else, except to execute: --sim turtle=mash. Should lose.
+class Masher extends Brain:
+	var c := 0.0
+	func think(f: Fighter, dt: float) -> Dictionary:
+		c += dt; var out := {mv = Vector3.ZERO, guard = fmod(c, 0.14) < 0.07, sprint = false}
+		if f.foe.st == Fighter.S.REACT and f.foe.react == "broken":
+			if f.foe.t > 0.2 and f.dist() < 3.2: f.press("execute")
+			out.mv = f.to_foe()
+		return out
+func _answer_test() -> void:
+	if _arg("rules", "") != "": _break_rules(); return
+	g._menu.visible = false; g.pick = int(_arg("who", "0")); g.start_match("training"); await _wait(1.8); var p: Fighter = g.f1; var o: Fighter = g.f2; var bad := []; var n_ := 0
+	var plans := []
+	for m: String in p.d.moves:
+		var w: Dictionary = p.d.moves[m]
+		if w.hits.size() > 1 and not w.has("aerial"): for k in range(1, w.hits.size()): plans.append([m, k])
+	for k in range(1, p.d.light.size()): plans.append(["chain", k])
+	for pl in plans:
+		for mode: String in ["parry", "dodge"]:
+			p._to_move(); o._to_move(); p.chain = 0; o.hp = o.d.hp; o.qi = o.d.qi; p.qi = p.d.qi; p.invuln = 0.0; o.invuln = 0.0; o.edge_cd = 0.0; var gap: float = maxf(1.7, float(p.d.get("near", 1.1)) + 0.4); p.position = Vector3(0, 0, gap / 2); o.position = Vector3(0, 0, -gap / 2); p.yaw = PI; o.yaw = 0.0; p.air = 0.0; o.air = 0.0; p.vel = Vector3.ZERO; o.vel = Vector3.ZERO
+			var br := Answer.new(); br.mode = mode; br.take = pl[1]; o.brain = br; await _wait(0.5)
+			var h0: int = p.stats.hits; var p0: int = o.stats.parries; var chain: bool = pl[0] == "chain"; var res := "?"; var t0 := 0.0; o.guard_gap = 9.0
+			if chain: p.press("light")
+			else: p.start_move(pl[0])
+			while t0 < 2.6 and res == "?":
+				await get_tree().process_frame; t0 += get_process_delta_time(); br.got = p.stats.hits - h0
+				if chain and p.st == Fighter.S.ATTACK and p._buf == "" and p.t > p.mv.cancel - 0.1 and br.got <= pl[1]: p.press("light")
+				if o.stats.parries > p0: res = "parry"
+				elif br.got > pl[1]: res = "HIT"
+				elif br.tried and o.st == Fighter.S.DODGE and o.t > 0.2: res = "dodge"
+				elif t0 > 0.3 and p.st == Fighter.S.MOVE and p._buf == "": break
+				elif o.st == Fighter.S.REACT and o.react in ["knock", "launch"]: res = "down"; break
+			if res != "?" and res != "down": n_ += 1
+			if res == "HIT": bad.append("%s blow %d %s" % [pl[0], pl[1] + 1, mode])
+			await _wait(0.9)
+	print("ANSWER %s: %d of %d answered. Missed: %s" % [p.d.name, n_ - bad.size(), n_, ", ".join(bad)]); get_tree().quit()
+## Getting up and the side roll: --ground
+func _ground_test() -> void:
+	g._menu.visible = false; g.pick = int(_arg("who", "0")); g.start_match("training"); await _wait(1.8); var p: Fighter = g.f1; var o: Fighter = g.f2; var hb := Hold.new()
+	var hit_at := func(at: float) -> bool: # does a blow at this moment of the current reaction connect?
+		var s := p.seq; var h := p.hp
+		while p.t < at and p.seq == s: await get_tree().process_frame
+		p.take_hit(o, 10.0, 2.0, "light", "normal", p.position + Vector3.UP); return p.hp < h
+	var down := func(key: int) -> void: # knock the player down, then press dodge on the ground
+		p._to_move(); o._to_move(); p.hp = p.d.hp; p.qi = p.d.qi; p.air = 0.0; p.position = Vector3(0, 0, 1.2); o.position = Vector3(0, 0, -1.2); p.yaw = PI; p.vel = Vector3.ZERO; await _wait(0.4); p.do_react("knock")
+		if key != 0:
+			while p.t < 0.6: await get_tree().process_frame
+			if key > 0: _key(key, true)
+			_key(KEY_SHIFT, true); await _wait(0.05); _key(KEY_SHIFT, false)
+			if key > 0: _key(key, false)
+	await down.call(0); _expect("nothing hits a fighter on the ground", not await hit_at.call(0.7)); _expect("still safe while the feet land", not await hit_at.call(1.1)); _expect("but no longer once up", await hit_at.call(1.27))
+	for k in [[KEY_A, -1.0], [KEY_D, 1.0], [-1, 0.0]]:
+		await down.call(k[0]); _expect("dodge rolls aside", p.rolling()); _expect("safe early in the roll", not await hit_at.call(0.2)); var x := p.position.x
+		while p.rolling() and p.t < 0.40: await get_tree().process_frame
+		var gone: float = (p.position - Vector3(0, 0, 1.2)).dot(Vector3.RIGHT); _expect("rolled %.1f m to the side pressed" % gone, absf(gone) > 1.8 and (k[1] == 0.0 or signf(gone) == k[1]) and absf(p.position.z - 1.2) < 1.0); _expect("open at the end of the roll", await hit_at.call(0.41))
+	await down.call(0)
+	while p.t < 1.0: await get_tree().process_frame
+	_key(KEY_L, true)
+	while p.st == Fighter.S.REACT and p.react == "knock" and p.t < 1.5: await get_tree().process_frame
+	await _frames(); _expect("holding guard gets up guarding", p.st == Fighter.S.GUARD and not p.downed()); _key(KEY_L, false); await _wait(0.3)
+	await down.call(0); p.qi = 0.0; p.press("dodge"); await _wait(0.8); _expect("no Qi, no roll", not p.rolling())
+	get_tree().quit()
+## One dash gives one dash attack, however long Shift is held: --dash
+func _dash_test() -> void:
+	g._menu.visible = false
+	for who in ([int(_arg("who", "0"))] if _arg("who", "") != "" else range(Moves.ROSTER.size())):
+		g.pick = who; g.start_match("training"); await _wait(1.8); var p: Fighter = g.f1; var o: Fighter = g.f2; var dm: String = p.d.sprint_light
+		for btn in (["light", "heavy"] if p.d.heavy.sprint == dm and not dm in [p.d.heavy.neutral, p.d.heavy.early, p.d.heavy.late] else ["light"]):
+			var tally := []; var rest := []
+			for round_ in 2: # the second time round is a fresh dash
+				p._to_move(); o._to_move(); p.position = Vector3(0, 0, 4.5); o.position = Vector3(0, 0, -4.5); p.yaw = PI; p.vel = Vector3.ZERO; p.chain = 0; p.qi = p.d.qi; await _wait(0.3)
+				_key(KEY_W, true); _key(KEY_SHIFT, true); await _wait(0.62); var was := p.seq; var cnt := 0; var t0 := Time.get_ticks_msec(); var sprang := p.sprinting
+				while Time.get_ticks_msec() - t0 < 3200: # mash, still holding Shift, with a pause long enough to run again
+					if p._buf == "" and (Time.get_ticks_msec() - t0 < 1500 or Time.get_ticks_msec() - t0 > 2500): p.press(btn)
+					if p.seq != was:
+						was = p.seq
+						if p.st == Fighter.S.ATTACK: cnt += int(p.move == dm); rest.append(p.move)
+					await get_tree().process_frame
+				_key(KEY_SHIFT, false); _key(KEY_W, false); tally.append(cnt if sprang else -1); await _wait(0.9)
+			_expect("%s: one dash attack per dash with %s, got %s (%s)" % [p.d.name, btn, tally, ",".join(rest)], tally == [1, 1])
+	get_tree().quit()
 func _depth_test(p: Fighter, o: Fighter) -> void:
 	var R := MOUSE_BUTTON_RIGHT
 	await _place(p, o, 1.9); o.brain.block = true; await _wait(0.4); _key(KEY_E, true); await _wait(0.08); _key(KEY_E, false); _expect("E starts a grab", p.move == "grab"); await _wait(0.5); _expect("a grab catches a guarding opponent", p.move == "throw" and o.st == Fighter.S.HELD); await _wait(1.0); _expect("the throw hurts and knocks away", o.hp < o.d.hp - 80 and o.react == "knock"); await _wait(1.8); _expect("both recover after the throw", p.can_act() and o.can_act()); o.brain.block = false
@@ -124,7 +233,7 @@ func _rebind_test() -> void:
 ## When does each blow really land, compared with its window in moves.gd? "-" = it missed
 func _contact() -> void:
 	g._menu.visible = false
-	for who in ([int(_arg("who", "0"))] if _arg("who", "") != "" else [0, 1, 2]):
+	for who in ([int(_arg("who", "0"))] if _arg("who", "") != "" else range(Moves.ROSTER.size())):
 		g.pick = who; g.start_match("training"); await _wait(1.8); var p: Fighter = g.f1; var o: Fighter = g.f2
 		for m: String in p.d.moves:
 			var w: Dictionary = p.d.moves[m]
@@ -145,7 +254,7 @@ func _contact() -> void:
 ## Contact sheet of real motion in the game: --reel who=crane seq=light,light,light step=3 cols=10 rows=3 out=name [gap=2.2] [foe=azure@0.4]
 var _rc: Camera3D
 func _reel() -> void:
-	seed(3); g.pick = ["crane", "rakshasa", "swallow"].find(_arg("who", "crane")); if _arg("vs", "") != "": g.rival = int(_arg("vs", "1"))
+	seed(3); g.pick = Moves.ROSTER.find_custom(func(x): return x.model == _arg("who", "crane")); if _arg("vs", "") != "": g.rival = int(_arg("vs", "1"))
 	g._menu.visible = false; g.hud.visible = false; g.start_match("training"); await _wait(1.8)
 	var p: Fighter = g.f1; var o: Fighter = g.f2; var gap := float(_arg("gap", "2.2")); p.position = Vector3(0, 0, gap / 2); o.position = Vector3(0, 0, -gap / 2); p.essence = 100; _rc = Camera3D.new(); _rc.fov = 40; g.add_child(_rc); _rc.current = true
 	var fill := DirectionalLight3D.new(); fill.light_energy = 1.6; fill.rotation = Vector3(-0.6, 1.2, 0); g.add_child(fill)
@@ -158,6 +267,7 @@ func _reel() -> void:
 			if a.begins_with("dodge"):
 				if p.can_act(): p.dodge_dir = {dodgeb = Vector3(0, 0, 1), dodgel = Vector3(-1, 0, 0), dodgef = Vector3(0, 0, -1)}[a]; p._enter(Fighter.S.DODGE, 0.05); seq.pop_front()
 			elif a.begins_with("hold:"): var hb := Hold.new(); hb.heavy = true; p.brain = hb; p.start_move(a.substr(5)); seq.pop_front()
+			elif a == "ground": p.do_react("knock"); p.vel = -p.fwd() * 6.0; get_tree().create_timer(0.62).timeout.connect(func(): p.press("dodge")); seq.pop_front()
 			elif a.begins_with("@"): o.do_react(a.substr(1)); o.vel = -o.fwd() * 4.0; seq.pop_front()
 			elif not a in ["light", "heavy", "azure", "crimson", "edge", "surge", "jump"]: p.start_move(a); seq.pop_front()
 			elif p.st != Fighter.S.JUMP or p.vy < 1.0: p.press(a); seq.pop_front()
@@ -169,6 +279,78 @@ func _reel() -> void:
 			sh.blit_rect(im, Rect2i(0, 0, W, H), Vector2i(W * (k % cols), H * (k / cols))); k += 1
 		fr += 1; await get_tree().process_frame
 	sh.save_png("res://shots/%s.png" % _arg("out", "reel")); get_tree().quit()
+## Frame times while browsing the select screen at 1080p
+func _select_fps() -> void:
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED); var w := get_window(); w.borderless = true; w.size = Vector2i(1920, 1080); w.position = Vector2i.ZERO; await _wait(1.0)
+	var t0 := Time.get_ticks_usec(); g._menu.open_select("cpu"); print("open %.0f ms" % ((Time.get_ticks_usec() - t0) / 1000.0)); var a: Array[float] = []; var last_ := Time.get_ticks_usec(); var worst := []
+	for lap in 2:
+		a.clear(); var t1 := Time.get_ticks_msec(); var k := 0
+		while Time.get_ticks_msec() - t1 < 6000:
+			await get_tree().process_frame; var now := Time.get_ticks_usec(); a.append((now - last_) / 1000.0); last_ = now
+			if Time.get_ticks_msec() - t1 > 1000 + k * 700: k += 1; g._menu.select.act(0, "right")
+		a.sort(); print("lap %d  median %.1f ms (%.0f fps)  99%% %.1f ms  worst %.0f %.0f %.0f %.0f ms  VRAM %.0f MB" % [lap, a[a.size() / 2], 1000.0 / a[a.size() / 2], a[int(a.size() * 0.99)], a[-1], a[-2], a[-3], a[-4], RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576.0])
+	get_tree().quit()
+## Drives the select screen with real key, mouse and gamepad events
+## Shows and chooses every fighter: --select each=1
+func _select_each() -> void:
+	var m: Control = g._menu; var shoot := _arg("shoot", "") != ""; var s: SelectScreen; await _wait(0.6)
+	for w in SelectScreen.RND: # every fighter, shown and chosen
+		m.open_select("cpu"); await _wait(0.4); s = m.select; s._move(0, w); await _wait(0.5); s.act(0, "ok"); await _wait(1.2); _expect("%s poses and is chosen" % Moves.ROSTER[w].name, s.locked[0] and g.f1.d == Moves.ROSTER[w] and g.f1.visible)
+		if shoot: _snap("sel_f%d" % w)
+		m.leave_select()
+	get_tree().quit()
+func _select_test() -> void:
+	var m: Control = g._menu; var shoot := _arg("shoot", "") != ""; g.pick = 0; g.rival = -1; await _wait(0.6)
+	m._box.get_child(0).grab_focus(); await _tap(KEY_ENTER); await _wait(0.1); var s: SelectScreen = m.select
+	_expect("Duel the CPU opens the select screen", s != null and s.mode == "cpu" and not s.locked[0]); if s == null: get_tree().quit(); return
+	if shoot: await _wait(0.35); _snap("sel_enter"); await _wait(1.6); _snap("sel_1")
+	await _wait(0.4); await _tap(KEY_D); _expect("D moves the cursor", s.cur[0] == 1 and g.f1.d.model == "rakshasa"); await _tap(KEY_RIGHT); _expect("the right arrow does too", s.cur[0] == 2 and g.f1.d.model == "swallow"); for k in 4: await _tap(KEY_RIGHT)
+	_expect("random hides the fighter", s.cur[0] == SelectScreen.RND and not g.f1.visible); await _tap(KEY_RIGHT); _expect("and it wraps around", s.cur[0] == 0 and g.f1.visible); for k in SelectScreen.RND - 1: await _tap(KEY_A)
+	_expect("A moves back", s.cur[0] == 2)
+	if shoot: await _wait(0.5); _snap("sel_2a"); await _wait(0.3); _snap("sel_2b"); await _wait(1.0); _snap("sel_2c")
+	await _tap(KEY_ENTER); _expect("Enter chooses", s.locked[0] and not s.locked[1] and g.f1.react == "lock"); if shoot: await _wait(0.25); _snap("sel_3")
+	await _tap(KEY_ESCAPE); _expect("Esc takes the choice back", not s.locked[0] and m.select == s); await _tap(KEY_ENTER)
+	for k in SelectScreen.RND - 2: await _tap(KEY_LEFT)
+	_expect("then the opponent is chosen", s.cur[0] == 2 and s.cur[1] == 2 and g.f2.d.model == "swallow")
+	if shoot: await _wait(1.6); _snap("sel_mirror")
+	await _tap(KEY_LEFT); if shoot: await _wait(1.6); _snap("sel_4")
+	await _tap(KEY_ENTER); _expect("both chosen", s.stage == "locked"); if shoot: await _wait(0.3); _snap("sel_5"); await _wait(0.62); _snap("sel_vs0"); await _wait(0.25); _snap("sel_vs1"); await _wait(0.7); _snap("sel_vs2")
+	await _wait(3.6); _expect("the duel starts with those two", g.phase in ["intro", "fight"] and g.f1.d.model == "swallow" and g.f2.d.model == "rakshasa" and not m.visible and m.select == null and g.f1.gaze == Vector3.ZERO); _expect("choices are remembered", g.pick == 2 and g.rival == 1)
+	await _wait(1.4); await _tap(KEY_ESCAPE); await get_tree().create_timer(0.1).timeout
+	for b in m._box.get_children(): if b.text == "Change fighter": b.pressed.emit(); break
+	await get_tree().create_timer(0.5).timeout; s = m.select; _expect("Change fighter in the pause menu comes back here", s != null and s.cur[0] == 2 and not get_tree().paused)
+	var mv := InputEventMouseMotion.new(); mv.position = get_viewport().get_screen_transform() * (s._tile_pos(0) + SelectScreen.TILE * 0.5); mv.global_position = mv.position; Input.parse_input_event(mv); await _frames(); _expect("the mouse moves the cursor", s.cur[0] == 0)
+	for on in [true, false]: var c := InputEventMouseButton.new(); c.button_index = MOUSE_BUTTON_LEFT; c.pressed = on; c.position = mv.position; c.global_position = mv.position; Input.parse_input_event(c); await _frames()
+	_expect("a click chooses", s.locked[0]); await _tap(KEY_RIGHT) ; s.cur[1] = SelectScreen.RND; await _tap(KEY_ENTER); await _wait(1.0); _expect("random settles on a fighter", s.locked[1] and s.cur[1] < SelectScreen.RND)
+	await _wait(2.0); await _tap(KEY_ENTER); await _wait(0.4); _expect("Enter skips the versus splash", g.phase == "intro"); _expect("random stays random next time", g.rival == -1)
+	g.quit_to_menu(); await _wait(0.2); m.open_select("training"); await _wait(0.4); await _tap(KEY_ESCAPE); _expect("Esc leaves to the main menu", m.select == null and m._box.visible and m._box.get_child_count() == 8 and g.phase == "menu"); if shoot: await _wait(0.4); _snap("sel_menu")
+	m.open_select("versus"); await _wait(0.4); s = m.select; print("   gamepads: ", s._pads()); if s._two():
+		var c0: int = s.cur[0]; var c1: int = s.cur[1]; _pad(JOY_BUTTON_DPAD_RIGHT, true); await _frames(); _pad(JOY_BUTTON_DPAD_RIGHT, false); await _frames(); _expect("the gamepad moves player 2 only", s.cur[0] == c0 and s.cur[1] == (c1 + 1) % (SelectScreen.RND + 1))
+		_axis(JOY_AXIS_LEFT_X, -1.0); await _frames(); _axis(JOY_AXIS_LEFT_X, -0.9); await _frames(); _axis(JOY_AXIS_LEFT_X, 0.0); await _frames(); _expect("one push of the stick is one step", s.cur[1] == c1)
+		s.act(1, "left"); if s.cur[1] == SelectScreen.RND: s.act(1, "left")
+		_pad(JOY_BUTTON_A, true); await _frames(); _pad(JOY_BUTTON_A, false); await _frames(); _expect("A chooses for player 2 first", s.locked[1] and not s.locked[0]); await _tap(KEY_D); _expect("player 1 still moves freely", s.cur[0] == (c0 + 1) % (SelectScreen.RND + 1))
+		if shoot: await _wait(1.2); _snap("sel_versus")
+		_pad(JOY_BUTTON_B, true); await _frames(); _pad(JOY_BUTTON_B, false); await _frames(); _expect("B takes it back", not s.locked[1] and m.select == s)
+	else: s.act(0, "ok"); await _wait(0.2); _expect("player 1 then chooses for player 2", s._slot(0) == 1); if shoot: _snap("sel_versus")
+	m.leave_select(); g.net.state = "linked"; g.net.host = false; g.net.foe_hover = 1; m.open_online(); await _wait(0.4); s = m.select; _expect("online opens the select screen", s != null and s.mode == "online" and s.cur[1] == 1)
+	g.net.foe_hover = 2; m.foe_changed(); _expect("the friend's cursor moves", s.cur[1] == 2 and g.f2.d.model == "swallow"); g.net.foe_locked = true; m.foe_changed(); _expect("and locks", s.locked[1]); if shoot: await _wait(0.6); _snap("sel_online")
+	g.net.foe_locked = false; m.foe_changed(); _expect("and unlocks", not s.locked[1]); await _tap(KEY_ESCAPE); _expect("one Esc does not drop the link", m.select != null and g.net.state == "linked"); await _tap(KEY_ESCAPE); _expect("a second one does", m.select == null and g.net.state == "" and m._box.visible)
+	get_tree().quit()
+## Renders the select screen's portraits into assets/textures. Run again after changing a model: -- --portraits
+func _portraits() -> void:
+	g._menu.visible = false; g.hud.visible = false; g.selecting = true; var c := Camera3D.new(); c.fov = 24; g.add_child(c); c.current = true; g.set_process(false)
+	get_viewport().scaling_3d_scale = 1.0; get_viewport().msaa_3d = Viewport.MSAA_4X; get_window().size = Vector2i(1200, 1000)
+	for l in [[Vector3(1.1, 1.9, 5.2), Color(1.0, 0.90, 0.78), 6.0], [Vector3(-1.8, 1.6, 4.6), Color(0.55, 0.70, 1.0), 2.4], [Vector3(-1.2, 2.3, 1.8), Color(1.0, 0.55, 0.30), 3.5], [Vector3(1.3, 2.2, 1.8), Color(0.45, 0.65, 1.0), 3.5]]:
+		var o := OmniLight3D.new(); o.position = l[0]; o.light_color = l[1]; o.light_energy = l[2]; o.omni_range = 5.0; o.light_cull_mask = 2; g.add_child(o)
+	for i in Moves.ROSTER.size():
+		g.cast(i, (i + 1) % Moves.ROSTER.size()); g.f2.visible = false; var f: Fighter = g.f1; f.reset(Vector3(0, 0, 3.0), 0.42); f.gaze = Vector3(0.5, 1.6, 9.0); f.scene_anim("lock"); f._snap_to(1.0)
+		for k in 40: f.t = 1.0; f._update_pose(1.0 / 60.0); await get_tree().process_frame
+		var bd := MeshInstance3D.new(); var q := QuadMesh.new(); q.size = Vector2(9, 7); bd.mesh = q; bd.position = Vector3(0, 1.6, 0.4); var m := StandardMaterial3D.new(); m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		var gr := Gradient.new(); var tn: Color = [Color(0.34, 0.07, 0.05), Color(0.36, 0.15, 0.04), Color(0.03, 0.25, 0.27), Color(0.38, 0.12, 0.02), Color(0.06, 0.24, 0.09), Color(0.17, 0.05, 0.30)][i]; gr.colors = PackedColorArray([tn, tn * 0.12]); var gt2 := GradientTexture2D.new(); gt2.gradient = gr; gt2.fill = GradientTexture2D.FILL_RADIAL; gt2.fill_from = Vector2(0.5, 0.42); gt2.fill_to = Vector2(0.72, 0.62); m.albedo_texture = gt2; bd.material_override = m; g.add_child(bd)
+		var hd := f.rig.head_w; c.position = Vector3(hd.x + 0.12, hd.y - 0.06, hd.z + 2.0 * maxf(1.0, f.rig.s)); c.look_at(Vector3(hd.x - 0.02, hd.y - 0.10, hd.z))
+		for k in 8: await RenderingServer.frame_post_draw
+		var im := get_viewport().get_texture().get_image(); im.convert(Image.FORMAT_RGB8); var hh := im.get_height(); var ww := int(hh * 0.96); im = im.get_region(Rect2i((im.get_width() - ww) / 2, 0, ww, hh)); im.resize(960, 1000, Image.INTERPOLATE_LANCZOS); im.save_png("res://assets/textures/portrait_%s.png" % f.d.model); bd.queue_free()
+	get_tree().quit()
 ## Screenshots of the moments a normal match rarely lines up
 func _tour() -> void:
 	await _wait(1.2); _snap("menu"); g._menu.open_controls(); await _wait(0.3); _snap("controls"); g._menu.controls.begin("surge", 0); await _wait(0.2); _snap("controls_press"); await _tap(KEY_E); await _wait(0.2); _snap("controls_swap"); g._menu.controls.reset(); g._menu.close_controls()
@@ -186,15 +368,22 @@ func _online_tour() -> void:
 	g.net.start_host(27890); await _wait(0.3); _snap("on_host"); g.net.leave(); g.net.state = "linked"; g.net.host = true; g._menu.open_online(); await _wait(0.2); _snap("on_lobby"); g.net.host = false; g._menu.open_online(); await _wait(0.2); _snap("on_guest"); get_tree().quit()
 func _go() -> void:
 	if g._dev == "--input": _input_test(); return
+	if g._dev == "--portraits": _portraits(); return
+	if g._dev == "--select" and _arg("fps", "") != "": _select_fps(); return
+	if g._dev == "--select" and _arg("each", "") != "": _select_each(); return
+	if g._dev == "--select": _select_test(); return
 	if g._dev == "--net": _net_test(); return
 	if g._dev == "--reel": _reel(); return
 	if g._dev == "--contact": _contact(); return
+	if g._dev == "--answer": _answer_test(); return
+	if g._dev == "--ground": _ground_test(); return
+	if g._dev == "--dash": _dash_test(); return
 	if g._dev == "--rebind": _rebind_test(); return
 	if g._dev == "--tour" and _arg("only", "") == "online": _online_tour(); return
 	if g._dev == "--tour": _tour(); return
 	seed(int(_arg("seed", "1"))); g._menu.visible = false; g.pick = int(_arg("a", "0")); g.rival = int(_arg("b", "1")); g.start_match("cpu")
 	var c := Brain.Cpu.new(); c.skill = float(_arg("s1", "0.5")); g.f1.brain = c; g.f2.brain.skill = float(_arg("s2", "0.5"))
-	if _arg("turtle", "") != "": g.f1.brain = Turtle.new()
+	if _arg("turtle", "") != "": g.f1.brain = Masher.new() if _arg("turtle", "") == "mash" else Turtle.new()
 	if g._dev == "--bench": g.quality = int(_arg("q", "1")); g.arena.set_quality(g.quality); DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED); Engine.max_fps = 0; var w := get_window(); w.borderless = true; w.size = Vector2i(1920, 1080); w.position = Vector2i.ZERO
 class Hold extends Brain:
 	var on := false
@@ -229,7 +418,9 @@ func _net_cases(is_host: bool) -> void:
 	while g.phase != "fight": await get_tree().process_frame
 	var me: Fighter = g.f1; var foe: Fighter = g.f2; var br := Brain.Cpu.new(); br.passive = true; me.brain = Hold.new(); foe.brain = Brain.new()
 	var z := g._time as float; var seen := {}
-	for c in [["hit", 0.5], ["parry", 3.0], ["block", 6.0], ["veil", 9.0], ["grab", 12.5], ["delay", 16.0], ["execute", 19.5], ["kill", 25.5]]:
+	var list := [["break", 0.5], ["break", 3.5], ["break", 6.5]] if _arg("cases", "") == "break" else [["ground", 0.5], ["ground", 4.0], ["ground", 7.5]] if _arg("cases", "") == "ground" else [["elbows", 0.5], ["slam", 4.5], ["heat", 8.5], ["hook", 11.5], ["hook_parry", 14.5]] if _arg("cases", "") == "new" else [["hit", 0.5], ["parry", 3.0], ["block", 6.0], ["veil", 9.0], ["grab", 12.5], ["delay", 16.0], ["execute", 19.5], ["kill", 25.5]]
+	for c in list:
+		if (c[0] in ["elbows", "slam", "heat"]) != ((foe if is_host else me).d.model == "ember") and _arg("cases", "") == "new": continue
 		while g._time - z < c[1]: await get_tree().process_frame
 		me.position = Vector3(0, 0, 0.9) if is_host else Vector3(0, 0, -0.9); me.yaw = PI if is_host else 0.0; seen = {}
 		me.brain.on = false
@@ -237,20 +428,29 @@ func _net_cases(is_host: bool) -> void:
 		if is_host and c[0] == "kill": me.hp = 60.0
 		await get_tree().create_timer(0.45).timeout
 		if _arg("shoot", "") != "": _snap("net_" + c[0])
-		if not is_host:
+		if c[0] == "ground":
+			if is_host: me.do_react("knock"); get_tree().create_timer(0.6).timeout.connect(func(): me.press("dodge"))
+		elif not is_host:
 			me.qi = 100.0
 			if c[0] in ["execute", "kill"]: me._buf = ""; me._begin_exec()
-			elif c[0] == "grab": me.start_move("grab")
+			elif c[0] in ["grab", "elbows", "slam"]: me.start_move("grab")
+			elif c[0] == "break": me.start_move("l4")
+			elif c[0] == "heat": me.power = 100.0; me.press("heavy")
+			elif c[0].begins_with("hook"): me.start_move("edge")
 			else: me.brain.heavy = c[0] == "delay"; me.start_move("azure" if c[0] == "veil" else "h1")
 		var t0: float = g._time
-		while g._time - t0 < (4.0 if c[0] in ["execute", "kill"] else 1.7):
-			me.brain.on = is_host and (c[0] in ["block", "grab"] or (c[0] in ["parry", "delay"] and (me.brain.on or (foe.st == Fighter.S.ATTACK and foe.threat() < 0.10))))
+		while g._time - t0 < (4.0 if c[0] in ["execute", "kill"] else 3.0 if c[0] in ["elbows", "slam"] else 1.7):
+			if not is_host and me.move == "throw" and c[0] in ["elbows", "slam"]: me.press("light" if c[0] == "elbows" else "heavy")
+			for f: Fighter in [me, foe]: if f.move in ["throw_l", "throw_h", "burst"]: seen[f.move] = 1
+			me.brain.on = is_host and ((c[0] == "break" and (me.brain.on or (me.st == Fighter.S.REACT and foe.threat() < 0.09))) or c[0] in ["block", "grab"] or (c[0] in ["parry", "delay", "hook_parry"] and (me.brain.on or (foe.st == Fighter.S.ATTACK and foe.threat() < 0.10))))
 			if is_host and foe.st == Fighter.S.ATTACK and foe.threat() < 0.10:
 				if c[0] == "veil" and me.st != Fighter.S.VEIL and not seen.has("veil"): seen.veil = 1; me._veil()
 			if foe.holding or me.holding: seen["held back"] = 1
 			for f: Fighter in [me, foe]: if f.st == Fighter.S.REACT or f.st == Fighter.S.HELD or f.st == Fighter.S.DEAD: seen[("host " if (f == me) == is_host else "guest ") + f.react] = 1
 			if _arg("shoot", "") != "" and c[0] == "kill" and g._time - t0 > 0.9 and not seen.has("s"): seen.s = 1; _snap("net_exec")
 			await get_tree().process_frame
+		seen["gap %.1f" % me.dist()] = 1
+		if c[0] == "ground": seen["host x %.1f" % (me if is_host else foe).position.x] = 1
 		var h := me if is_host else foe; var u := foe if is_host else me
 		seen.erase("s"); print("CASE %-8s host hp %d qi %d  guest hp %d qi %d  phase %s  saw %s" % [c[0], h.hp, h.qi, u.hp, u.qi, g.phase, seen.keys()])
 ## Two copies play each other: --net role=host|guest ip= port= lag=ms jitter=ms loss=pct s1=skill rounds=N
@@ -261,14 +461,19 @@ func _net_test() -> void:
 	else: nt.join("%s:%d" % [_arg("ip", Net.hamachi()), pt])
 	while nt.state in ["hosting", "joining"]: await get_tree().process_frame
 	print("LINK ", nt.state, " ", nt.note); if nt.state != "linked": get_tree().quit(); return
-	if is_host: await get_tree().create_timer(0.5).timeout; nt.start()
+	if _arg("sel", "") != "":
+		await get_tree().create_timer(0.8 if is_host else 1.4).timeout; var sc: SelectScreen = g._menu.select; sc.act(0, "right"); await get_tree().create_timer(0.4).timeout; sc.act(0, "ok")
+		if not is_host: await get_tree().create_timer(0.02).timeout; sc.act(0, "back"); await get_tree().create_timer(0.5).timeout; if sc.stage == "pick" and not sc.locked[0]: sc.act(0, "ok")
+		while not nt.on and nt.state == "linked": await get_tree().process_frame
+		print("CASE select: me %s  friend %s  screen closed %s" % [g.f1.d.model, g.f2.d.model, g._menu.select == null])
+	elif is_host: await get_tree().create_timer(0.5).timeout; nt.start()
 	if _arg("cases", "") != "": await _net_cases(is_host); nt.leave(); get_tree().quit(); return
 	var want := int(_arg("rounds", "3")); var rn := 0; var was := ""; var worst := 0.0; var apart := 0.0; var cnt := 0; var matches := 0; var hits := {}; var br: RefCounted = null
 	while true:
 		if nt.state == "": print("DROPPED ", nt.note, " menu=", g.phase == "menu"); break
 		if nt.on:
 			if not g.f1.brain is Brain.Cpu: br = Brain.Cpu.new(); br.skill = float(_arg("s1", "0.6")); g.f1.brain = br
-			if g.phase == "ko" and was != "ko": rn += 1; print("KO %d won by %s  wins crane %d rakshasa %d" % [rn, g._winner.d.model, (g.f1 if g.f1.d.model == "crane" else g.f2).wins, (g.f1 if g.f1.d.model == "rakshasa" else g.f2).wins])
+			if g.phase == "ko" and was != "ko": rn += 1; var hf: Fighter = g.f1 if is_host else g.f2; print("KO %d won by %s  wins host %d guest %d" % [rn, g._winner.d.model, hf.wins, hf.foe.wins])
 			if g.phase == "fight" and was == "intro": g.f1.hp *= float(_arg("hp", "1"))
 			if g.phase == "fight": var o: float = (g.f2._npos - g.f2.position).length(); worst = maxf(worst, o); apart += o; cnt += 1; hits[g.f2.st] = hits.get(g.f2.st, 0) + 1
 			if _arg("script", "") != "" and g.phase == "fight": # the host keeps offering executions and special attacks
@@ -286,9 +491,24 @@ func _net_test() -> void:
 		await get_tree().process_frame
 	print("DONE %s rounds %d snaps %d  drift avg %.2f max %.2f m  ping %d  mine %s  foe states %s" % [_arg("role", "host"), rn, nt.snaps, apart / maxi(cnt, 1), worst, nt.ping(), g.f1.stats, hits])
 	await get_tree().create_timer(0.6).timeout; nt.leave(); get_tree().quit()
+## --sim table=1: what became of every attack
+var _tab := {}
+var _cur := {}
+func _tally() -> void:
+	for f: Fighter in [g.f1, g.f2]:
+		var c: Dictionary = _cur.get(f, {})
+		if c.size() and (f.seq != c.seq or f.st != Fighter.S.ATTACK):
+			var r: Array = _tab.get_or_add(f.d.model + "/" + c.move, [0, 0, 0, 0, 0]); r[0] += 1
+			if f.stats.hits > c.hits or f.st == Fighter.S.EXEC: r[1] += 1
+			elif f.foe.stats.blocks + f.foe.stats.parries > c.guard: r[2] += 1
+			elif f.st in [Fighter.S.REACT, Fighter.S.HELD, Fighter.S.DEAD]: r[3] += 1
+			else: r[4] += 1
+			_cur.erase(f); c = {}
+		if c.is_empty() and f.st == Fighter.S.ATTACK: _cur[f] = {seq = f.seq, move = f.move, hits = f.stats.hits, guard = f.foe.stats.blocks + f.foe.stats.parries}
 func _process(dt: float) -> void:
 	if g._dev == "--net": return
 	var real := dt / maxf(Engine.time_scale, 0.01); t += real; n += 1
+	if _arg("table", "") != "": _tally()
 	for f: Fighter in [g.f1, g.f2]:
 		if f.st == Fighter.S.ATTACK or f.st == Fighter.S.EXEC: seen[f.d.model + "/" + f.move] = true
 		elif f.st == Fighter.S.REACT: seen[f.d.model + "/@" + f.react] = true
@@ -302,6 +522,7 @@ func _process(dt: float) -> void:
 			last = g.phase
 			if g.phase == "end": g.f1.wins = 0; g.f2.wins = 0; g.round_n = 1; g.begin_round()
 			if rounds >= int(_arg("rounds", "8")) or n > 60 * 60 * 14:
+				for k in _tab: print("ROW %-20s used %3d  landed %3d  guarded %3d  stuffed %3d  whiffed %3d" % ([k] + _tab[k]))
 				print("RESULT ", res, "\n", g.f1.d.name, " ", g.f1.stats, "\n", g.f2.d.name, " ", g.f2.stats, "\nSEEN ", seen.keys().size(), " ", seen.keys()); get_tree().quit()
 		"--shots":
 			var every := int(_arg("every", "50"))
