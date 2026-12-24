@@ -8,7 +8,7 @@
 
 Windows only. Get `AshbladeDuel.zip` from the **Releases** section of this page, unzip it and run `AshbladeDuel.exe`. Nothing to install. Windows may warn about an unknown publisher, because the game is not signed: choose More info, then Run anyway.
 
-To duel a friend online, see [Online duels over Hamachi](#online-duels-over-hamachi). Both players need the same version.
+To play with friends online, see [Online play over Hamachi](#online-play-over-hamachi). Everyone needs the same version.
 
 To open the project itself, use Godot 4.7.2.
 
@@ -27,6 +27,7 @@ Open `project.godot` in Godot 4.7 and press F5.
 | Change weapon | Tab (or R) | D-pad left |
 | Grab / execute a broken opponent | E | B |
 | Lock on / unlock | Middle mouse (or T) | R3 (press the right stick) |
+| Switch target (siege) | V or mouse wheel | D-pad right, or flick the right stick |
 | Camera, while unlocked | Mouse | Right stick |
 | Pause, attack timings, training dummy, fullscreen | Esc, F1, F2, F11 | Start |
 
@@ -40,6 +41,10 @@ Blue glint: parry or dodge. Red glint: dodge only. Doing either perfectly is a V
 Dodging or guarding interrupts your own attack at any point except the blow itself, and the combo carries on afterwards.
 Attacking out of a sprint gives a dash attack, once per dash: attacks after it carry on the normal combo until you dash again.
 **Lock on:** a match starts locked on, so camera and fighter follow the opponent. Unlocked, you steer the camera, and attacks, thrown blades, dodges and guard go where you face or point the movement keys. Guard does not cover your back. An arrow at the edge of the screen shows where an unseen opponent is. In local versus the shared camera stays as it is.
+**Siege, two against two or three against three,** at the Ashen Fortress, with the CPU or [with friends online](#siege). The attackers break the gate (hit it), take the ring in the courtyard (stand in it without an enemy there) and beat every defender in the keep, each against the clock. Then the sides change. Whoever got further wins; if both took the fortress, the faster side does. The fallen come back after a few seconds, except defenders in the keep. Blows reach every enemy in their way (40% weaker on anyone but your target) and never hurt your ally. Only one enemy presses you at a time. The camera locks on by itself when an enemy comes close, until you unlock.
+
+The fortress changes with the size. Three against three opens a way round the west side, through a breach in the wall, and the courtyard has two rings to take instead of one. Against the CPU you choose yourself and one ally; the second ally is random.
+
 **Hit in a combo:** a new press of guard or dodge breaks out, so you can parry, block or dodge the next blow. It costs Qi (6 for guard, 14 for dodge) and half as much again each further time in the same combo; without the Qi the combo goes through. A parry straight out of a hit only saves you: no Qi back and no stagger. There is no way out of a launch, a knockdown, a broken guard or your own parried blow.
 **Knocked down:** you are safe on the ground, but only until just after your feet land. From then on guard, dodge, attack or moving gets you up at once. Press dodge while lying down to roll left or right instead: safe at the start, open at the end.
 Every parry needs its own press: hold guard after one and the next hit is only blocked. For 0.8 s after a parry the window for the next is a little wider.
@@ -78,6 +83,8 @@ To add one: a `tools/<id>.py` model script using `tools/scenery.py`, an entry in
 
 ## Checks (Git Bash, from this folder)
 - `bash tools/maps.sh 1 2 3`: pictures of those stages.
+- `bash tools/siege.sh test`: the player's part of a siege. `bash tools/siege.sh "1 0,2,1,3 .5 .5"`: a whole CPU siege (seed, four or six fighters, skill of each side)
+- `bash tools/crewtest.sh "27900 3 40 8 2 2"`: an online siege between copies of the game on this PC (port, size, delay, jitter, loss, guests)
 - `bash tools/check.sh`: do all scripts compile?
 - `-- --input only=depth`: grabs, held heavies and single-press parries. `-- --sim turtle=1 a=0 b=1 s2=.6 rounds=6`: a bot that only sits and parries against the CPU; it should lose nearly every round. `turtle=mash` taps guard without pause and should lose them all
 - Run Godot with `-- --arms who=0`: changing weapon, heavy strings, Power Surge and backstabs
@@ -89,13 +96,23 @@ To add one: a `tools/<id>.py` model script using `tools/scenery.py`, an entry in
 - Run Godot with `-- --input` (controls test), `-- --dash` (one dash attack per dash), `-- --lock` (lock on and unlock), `-- --ground` (getting up and the side roll), `-- --answer who=0` (can every blow of a combo be answered?), `-- --answer rules=1` (the limits of that), `-- --rebind` (custom controls test), `-- --tour` (screenshots) or `-- --bench q=2` (performance)
 - `bash tools/build.sh crane rakshasa arena`: rebuild models with Blender after editing `tools/*.py`
 
-## Online duels over Hamachi
+## Online play over Hamachi
 
-Both players need the same copy of the game, Hamachi running, and to be in the same Hamachi network. Two people is all it takes.
+Everyone needs the same copy of the game, Hamachi running, and to be in the same Hamachi network. A duel is for two people, a siege for two to six.
 
-1. Host: Online duel (Hamachi) > Host a duel. Read out the address shown, or press Copy address.
-2. Friend: Online duel (Hamachi) > type that address > Join.
+### Duel
+
+1. Host: Online duel or siege (Hamachi) > Host a duel. Read out the address shown, or press Copy address.
+2. Friend: Online duel or siege (Hamachi) > type that address > Join.
 3. Both land on the fighter select screen and see each other's cursor. The duel starts by itself once both have chosen (both may pick the same fighter; the second wears other colours). After a match both return to this screen. Both PCs need the same version of the game.
+
+### Siege
+
+1. Host: Online duel or siege (Hamachi) > Host a siege. Send your friends the address shown.
+2. Friends: Online duel or siege (Hamachi) > type that address > Join.
+3. In the waiting room everyone picks a fighter and a side, then presses Ready. The host sets the size (two against two or three against three) and the skill of the CPU, which fills every empty place, and starts the siege once all are ready.
+
+If a guest leaves, the CPU takes over their fighter. If the host leaves, the siege ends for everyone. Nobody can join a siege that has already started. Time never slows down in an online siege, because everyone shares the same clock.
 
 If Windows asks about the firewall, allow the game on both private and public networks, since Hamachi often counts as public. The game uses UDP port 27800. No router setup is needed.
 

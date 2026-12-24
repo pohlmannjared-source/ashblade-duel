@@ -66,7 +66,10 @@ const WHOLE := [55.0, 1.0]
 const GOLD := Color(1.0, 0.78, 0.28)
 
 var game: Node
-var foe: Fighter
+var foe: Fighter                ## the opponent, or in a team fight the enemy this fighter is after right now
+var team := 0
+var _hit_on := {}               ## team fights: which blows of this move have reached whom
+var _share := 1.0               ## how much of a blow someone takes who only stood in its way
 var d: Dictionary
 var rig: Rig
 var brain: RefCounted
@@ -127,9 +130,18 @@ var _z: PackedFloat32Array
 var _cont := false
 var _feet_s := [{}, {}]
 var air := 0.0
+var nid := 0               ## place in a siege
+var life := 0              ## goes up with every return, so news from before it is ignored
+var owner_id := 1          ## online sieges: whose PC runs this fighter
+var acks := [0, 0, 0, 0, 0, 0] ## the last change made to it by each of the others
+var sent := 0              ## changes made to it here, and which of them its owner has to know of before their news counts
+var need_state := 0
+var need_res := 0
+func link_reset() -> void: acks = [0, 0, 0, 0, 0, 0]; sent = 0; need_state = 0; need_res = 0
 var puppet := false        ## online: the other player's fighter, driven by what their PC sends
 var seq := 0
 var clashed := -9.0
+var hurt_by: Fighter
 var _rseq := -1
 var _npos := Vector3.ZERO
 var _nvel := Vector3.ZERO
@@ -245,12 +257,13 @@ func net_take(p: Array, take_state: bool, take_res: bool) -> void:
 		_rseq = p[0]; var turns := st != s2
 		match s2:
 			S.ATTACK:
-				if not d.moves.has(nm): return
+				if not sets[_for(nm)].moves.has(nm): return # it may be a move of the weapon they are only now drawing
 				start_move(nm); _go_d = p[17]; holding = p[21]
-				if nm == "surge": game.hud.banner("POWER SURGE", GOLD, 0.7)
+				if nm == "surge": _banner("POWER SURGE", GOLD, 0.7)
 			S.EXEC:
-				if not d.moves.has(nm) or not d.moves[nm].has("exec"): return
-				_wield(_for(nm)); move = nm; mv = d.moves[nm]; hit_i = {}; _enter(S.EXEC, 0.1)
+				var ds: Dictionary = sets[_for(nm)]
+				if not ds.moves.has(nm) or not ds.moves[nm].has("exec"): return
+				_wield(_for(nm)); move = nm; mv = d.moves[nm]; hit_i = {}; _hit_on = {}; _enter(S.EXEC, 0.1)
 			S.REACT, S.HELD, S.DEAD, S.SCENE:
 				if not Moves.REACT.has(nm): return
 				if turns or react != nm or pt < t:
@@ -260,7 +273,9 @@ func net_take(p: Array, take_state: bool, take_res: bool) -> void:
 			S.JUMP: _jump_flip = p[19]; _enter(S.JUMP, 0.06); game.sfx.play("dodge", position, 0.85)
 			_: _enter(s2, 0.2)
 		t = pt; vel = _nvel
-	elif st == S.MOVE or st == S.GUARD: st = s2
+	elif st == S.MOVE or st == S.GUARD:
+		if s2 == S.MOVE or s2 == S.GUARD: st = s2
+		else: _rseq = -1 # we missed how this began: take it up with the next news
 	elif st == s2 and holding: t = lerpf(t, pt, 0.3)
 	elif st == s2: t = pt if absf(pt - t) > 0.12 else t + (pt - t) * 0.15
 func _tick_remote(dt: float) -> void:
@@ -288,6 +303,33 @@ func _tick_remote(dt: float) -> void:
 	_mark()
 	for i in 2: _pf[i] = rig.foot_w[i]; _pk[i] = rig.knee_w[i]
 	_ghost_tick(dt)
+
+# --- more than one opponent. In a duel all of this comes down to the one foe.
+func _landed(i: int) -> bool: return _hit_on.get(foe, {}).has(i) if game.teams else hit_i.has(i)
+func _land(i: int) -> void:
+	hit_i[i] = true
+	if game.teams: _hit_on.get_or_add(foe, {})[i] = true
+## Bound to one particular opponent until this is over
+func tied() -> bool: return st in [S.HELD, S.EXEC, S.VEIL] or (st == S.REACT and react == "veiled")
+func _broken() -> bool: return st == S.REACT and react == "broken"
+## Someone within reach whose guard is broken comes before the current target
+func _find_broken() -> void:
+	if not game.teams or (foe._broken() and dist() < 3.4): return
+	for e: Fighter in game.enemies(self): if e._broken() and Vector2(e.position.x - position.x, e.position.z - position.z).length() < 3.4: foe = e; return
+## Only what concerns the player slows time, shakes the camera or fills the screen
+func _mine() -> bool: return not game.teams or self == game.f1 or foe == game.f1
+func _slowmo(s: float, d_: float) -> void:
+	if _mine(): game.slowmo(s, d_)
+	else: Net.put("slowmo", [s, d_]) # someone else's PC may want it
+func _shake(a: float) -> void:
+	if _mine(): game.shake(a)
+	else: Net.put("shake", [a])
+func _pulse(a: float) -> void:
+	if _mine(): game.post_pulse(a)
+	else: Net.put("pulse", [a])
+func _banner(s: String, c: Color, l := 1.2) -> void:
+	if _mine(): game.hud.banner(s, c, l)
+	else: Net.put("banner", [s, c, l])
 
 func fwd() -> Vector3: return Vector3(sin(yaw), 0, cos(yaw))
 func dist() -> float: return Vector2(foe.position.x - position.x, foe.position.z - position.z).length()
@@ -324,7 +366,7 @@ func _enter(s2: S, blend := 0.09) -> void:
 	st = s2; holding = false; gliding = false; t = 0.0; seq += 1; _start_blend(blend)
 
 func start_move(n: String) -> void:
-	_wield(_for(n)); move = n; mv = d.moves[n]; hit_i = {}; _swung = false; _chain_t = CHAIN_MEMORY; holding = false; _held_t = 0.0; _let_go = false; _npt = 0.0
+	_wield(_for(n)); move = n; mv = d.moves[n]; hit_i = {}; _hit_on = {}; _swung = false; _chain_t = CHAIN_MEMORY; holding = false; _held_t = 0.0; _let_go = false; _npt = 0.0
 	_go_d = mv.go[2] if mv.has("go") else 0.0
 	if not locked and not puppet: _aim = _want.normalized() if _want.length() > 0.3 else fwd()
 	if _go_d > 0.0 and to_foe().dot(aim()) > 0.6 and mv.get("type", "") == "" and not mv.has("grab"): # openers reach for a distant opponent instead of cutting air
@@ -483,11 +525,19 @@ func _dodge(want: Vector3, can_perfect := true) -> void:
 	qi = maxf(0, qi - DODGE_COST)
 	dodge_dir = want.normalized() if want.length() > 0.3 else -(to_foe() if locked else fwd())
 	perfect = can_perfect and foe.threat() <= PERFECT_DODGE and dist() < foe.threat_reach() + 0.5
+	var was := foe
+	if game.teams and can_perfect and not perfect: # the blow may come from someone else
+		for e: Fighter in game.enemies(self):
+			foe = e; perfect = e.foe == self and e.threat() <= PERFECT_DODGE and dist() < e.threat_reach() + 0.5
+			if perfect: break
+		if not perfect: foe = was
 	_enter(S.DODGE, 0.05); game.sfx.play("dodge", position)
 	if perfect: _perfect_dodge()
+	if game.teams and not tied(): foe = was
 
 ## Lock on to the opponent, or let go
 func toggle_lock() -> void:
+	if game.teams: game.siege.lock_pressed(); return
 	locked = not locked; lock_t = 0.0; _aim = fwd(); game.sfx.play("dodge", position, 1.5 if locked else 1.2)
 ## Where this fighter's blows, dodges and shots go
 func aim() -> Vector3: return to_foe() if locked else (fwd() if puppet else _aim)
@@ -511,7 +561,7 @@ func _roll_fx() -> void: game.sfx.play("dodge", position, 0.9); game.fx.dust(pos
 ## Right after a Veilstep, light and heavy both mean the same thing
 func _stab() -> bool:
 	if not _back or dist() > 3.0: return false
-	_back = false; chain = 0; hstep = 0; start_move("stab"); game.hud.banner("BACKSTAB", tint, 0.7); return true
+	_back = false; chain = 0; hstep = 0; start_move("stab"); _banner("BACKSTAB", tint, 0.7); return true
 
 func _to_move() -> void:
 	_enter(S.JUMP if air > 0.05 else S.MOVE, 0.2); _jump_flip = 0.0; move = ""; mv = {}
@@ -530,9 +580,9 @@ func _try_action(want: Vector3) -> void:
 			var list: Array = d.light
 			start_move(list[chain % list.size()]); chain = (chain + 1) % list.size() if chain + 1 < list.size() else 0
 		"heavy":
-			_buf = ""
+			_buf = ""; _find_broken()
 			if foe.st == S.REACT and foe.react == "broken" and dist() < 3.4 and foe.t > 0.12: _begin_exec(); return
-			if d.get("power", "") == "heat" and power >= 100.0: power = 0.0; chain = 0; start_move("burst"); game.hud.banner("EMBER BURST", tint, 0.7); return
+			if d.get("power", "") == "heat" and power >= 100.0: power = 0.0; chain = 0; start_move("burst"); _banner("EMBER BURST", tint, 0.7); return
 			if _stab(): return
 			var h: Dictionary = d.heavy; var str_: Array = h.string; var n: String; var cost := HEAVY_COST
 			if sprinting and _dash: n = h.sprint; hstep = 1
@@ -554,13 +604,14 @@ func _try_action(want: Vector3) -> void:
 			if edge_cd > 0.0: return
 			edge_cd = 5.0; start_move("edge")
 		"execute": # beside a broken opponent this executes, otherwise it grabs
+			_find_broken()
 			if foe.st == S.REACT and foe.react == "broken":
 				if dist() < 3.4 and foe.t > 0.12: _buf = ""; _begin_exec()
 			else: _buf = ""; chain = 0; hstep = 0; start_move("grab")
 		"surge":
 			_buf = ""
 			if essence < SURGE_COST: game.fx.fizzle(self); return
-			essence -= SURGE_COST; chain = 0; hstep = 0; start_move("surge"); game.hud.banner("POWER SURGE", GOLD, 0.7)
+			essence -= SURGE_COST; chain = 0; hstep = 0; start_move("surge"); _banner("POWER SURGE", GOLD, 0.7)
 		"swap":
 			_buf = ""
 			if swap_cd > 0.0: game.fx.fizzle(self); return
@@ -599,25 +650,31 @@ func _tick_attack(dt: float, want: Vector3) -> void:
 		foe.be_grabbed(self)
 		if st != S.ATTACK: return
 	if mv.has("surge") and t >= mv.surge and not hit_i.has("surge"):
-		var bu: Array = mv.burst; var reach_: bool = to_foe().dot(fwd()) > -0.2 and dist() < bu[0] and foe.height() < 1.3
-		hit_i["surge"] = true; game.fx.ring(position + fwd() * 0.7, bu[0], GOLD); game.fx.flash(rig.tip, 1.6, GOLD); game.fx.dust(position, 0.8); game.fx.flash(rig.chest_w, 2.0, tint); game.sfx.play("quake", position); game.shake(0.35); game.post_pulse(0.6); leave_ghost(0.5)
-		if reach_: foe.take_hit(self, bu[1], bu[2], bu[3], "surge", foe.rig.chest_w)
+		var bu: Array = mv.burst; var was := foe
+		hit_i["surge"] = true; game.fx.ring(position + fwd() * 0.7, bu[0], GOLD); game.fx.flash(rig.tip, 1.6, GOLD); game.fx.dust(position, 0.8); game.fx.flash(rig.chest_w, 2.0, tint); game.sfx.play("quake", position); _shake(0.35); _pulse(0.6); leave_ghost(0.5)
+		for e: Fighter in game.enemies(self):
+			foe = e
+			if to_foe().dot(fwd()) > -0.2 and dist() < bu[0] and foe.height() < 1.3: foe.take_hit(self, bu[1], bu[2], bu[3], "surge", foe.rig.chest_w)
+		foe = was
 	if mv.has("drink") and t >= mv.drink and not hit_i.has("drink"):
 		hit_i["drink"] = true; game.fx.flash(rig.head_w, 0.9, tint); game.sfx.play("veil", position, 1.3)
 		if not puppet: power = DRINK_CHARGES; qi = minf(d.qi, qi + 24.0)
 	if mv.has("boom") and t >= mv.boom and not hit_i.has("boom"):
-		hit_i["boom"] = true; var bp := rig.tip; game.fx.flash(bp, 3.2, Color(1.0, 0.42, 0.10), 0.3); game.fx.ring(position + fwd() * 0.9, 2.2, Color(1.0, 0.32, 0.06)); game.fx.sparks(bp, fwd(), 2.4, Color(1.0, 0.55, 0.18)); game.fx.dust(position + fwd() * 0.9, 0.8); game.sfx.play("quake", position, 1.2); game.shake(0.45); game.post_pulse(0.5)
+		hit_i["boom"] = true; var bp := rig.tip; game.fx.flash(bp, 3.2, Color(1.0, 0.42, 0.10), 0.3); game.fx.ring(position + fwd() * 0.9, 2.2, Color(1.0, 0.32, 0.06)); game.fx.sparks(bp, fwd(), 2.4, Color(1.0, 0.55, 0.18)); game.fx.dust(position + fwd() * 0.9, 0.8); game.sfx.play("quake", position, 1.2); _shake(0.45); _pulse(0.5)
 	if mv.has("proj") and t >= mv.proj[0] and not hit_i.has("proj"):
 		hit_i["proj"] = true; game.spawn_projectile(self, mv.proj[1])
 	if mv.has("quake") and mv.hits.size() and t > mv.hits[-1][0] + 0.06 and not hit_i.has("q"):
-		hit_i["q"] = true; game.shake(mv.quake)
+		hit_i["q"] = true; _shake(mv.quake)
 		if mv.quake >= 0.28: game.fx.dust(Vector3(rig.tip.x, 0.05, rig.tip.z), mv.quake); game.sfx.play("quake", position)
 	if mv.has("area") and t >= mv.area[0] and not hit_i.has("area"):
 		hit_i["area"] = true
 		var c := position + fwd() * 1.3
 		game.fx.ring(c, mv.area[1], Color(1.0, 0.25, 0.08)); game.fx.dust(c, 1.0)
-		if Vector2(foe.position.x - c.x, foe.position.z - c.z).length() < mv.area[1] and not hit_i.has(0):
-			foe.take_hit(self, mv.area[2], mv.area[3], "knock", mv.get("type", "normal"), foe.position + Vector3(0, 0.5, 0))
+		var was := foe
+		for e: Fighter in game.enemies(self):
+			foe = e
+			if Vector2(foe.position.x - c.x, foe.position.z - c.z).length() < mv.area[1] and not _landed(0): foe.take_hit(self, mv.area[2], mv.area[3], "knock", mv.get("type", "normal"), foe.position + Vector3(0, 0.5, 0))
+		foe = was
 	if mv.has("rise") and t >= mv.rise and not hit_i.has("rise"): hit_i["rise"] = true; vy = mv.aerial
 	if mv.has("mark") and t >= mv.mark[0] and not hit_i.has("mark"): hit_i["mark"] = true; game.field.plant(self, position + fwd() * mv.mark[1])
 	if mv.has("ring") and t >= mv.ring and not hit_i.has("ring"): hit_i["ring"] = true; game.field.toll(self)
@@ -656,12 +713,14 @@ func _cutting() -> bool:
 ## Two blows of the same weight that meet at the same moment ring off each other, and both fighters flow on
 func _clash(i: int, h: Array) -> void:
 	clashed = Time.get_ticks_usec() / 1e6; foe.clashed = clashed
-	game.net.begin(self); _do_clash(i, h); game.net.commit(self)
+	game.net.begin(self); _do_clash(i, h); game.net.commit(self, foe)
 func _do_clash(i: int, h: Array) -> void:
-	hit_i[i] = true
-	for k in foe.mv.hits.size(): if foe.t >= foe.mv.hits[k][0] - 0.05 and foe.t <= foe.mv.hits[k][1]: foe.hit_i[k] = true
+	_land(i)
+	var his: Fighter = foe.foe; foe.foe = self
+	for k in foe.mv.hits.size(): if foe.t >= foe.mv.hits[k][0] - 0.05 and foe.t <= foe.mv.hits[k][1]: foe._land(k)
+	foe.foe = his
 	var at := rig.tip.lerp(foe.rig.tip, 0.5); var n := -to_foe()
-	game.sfx.play("clash%d" % randi_range(1, 3), at); game.fx.sparks(at, Vector3.UP, 1.5, Color(1.0, 0.85, 0.55)); game.fx.flash(at, 1.1, Color(1.0, 0.9, 0.7)); game.shake(0.16); game.post_pulse(0.25)
+	game.sfx.play("clash%d" % randi_range(1, 3), at); game.fx.sparks(at, Vector3.UP, 1.5, Color(1.0, 0.85, 0.55)); game.fx.flash(at, 1.1, Color(1.0, 0.9, 0.7)); _shake(0.16); _pulse(0.25)
 	qi = maxf(1.0, qi - 3.0); foe.qi = maxf(1.0, foe.qi - 3.0); stats.clashes = stats.get("clashes", 0) + 1; _hitstop(foe, 0.10)
 	if h[4] != "light" or i == mv.hits.size() - 1: do_react("clash"); foe.do_react("clash"); vel = n * 3.5; foe.vel = -n * 3.5
 
@@ -670,9 +729,17 @@ func ducking() -> bool: return st == S.ATTACK and mv.has("low") and t >= mv.low[
 
 ## Swept blade (or kicking leg) against the opponent's body capsule
 func _sweep() -> void:
+	if not game.teams: _sweep_foe(); return
+	var was := foe; var m := move
+	for e: Fighter in game.enemies(self):
+		foe = e; _share = 1.0 if e == was else 0.6; _sweep_foe()
+		if st != S.ATTACK or move != m: break # parried
+	foe = was; _share = 1.0
+	if st == S.ATTACK: game.siege.strike(self)
+func _sweep_foe() -> void:
 	for i in mv.hits.size():
 		var h: Array = mv.hits[i]
-		if t < h[0] or t > h[1] + 0.02 or hit_i.has(i): continue
+		if t < h[0] or t > h[1] + 0.02 or _landed(i): continue
 		var up := foe.height()
 		var lo := foe.position + Vector3(0, 0.15 + up, 0)
 		var hi := foe.position + Vector3(0, (SWAY_TOP if foe.ducking() else 1.72 * foe.rig.s) + up, 0)
@@ -692,29 +759,32 @@ func _sweep_part(i: int, h: Array, part: String, lo: Vector3, hi: Vector3) -> bo
 				left = l2
 				if foe.puppet: hit_i[i] = true; return true # their PC decides whether this landed
 				if h[4] != "launch" and mv.get("type", "") == "" and foe.attack_type() == "normal" and foe._cutting() and (h[4] == "light") == (foe._blow() == "light") and foe.fwd().dot(-to_foe()) > 0.3: _clash(i, h); return true
-				hit_i[i] = true
-				foe.take_hit(self, h[2] * (CLOSE_LOSS if rig.chain and leg < 0 and dist() < CLOSE else 0.82 if d.get("crowded", false) and leg < 0 and dist() < CLOSE else 1.0), h[3], h[4], mv.get("type", "normal"), pts[0].lerp(pts[1], 0.4))
+				_land(i)
+				foe.take_hit(self, h[2] * _share * (CLOSE_LOSS if rig.chain and leg < 0 and dist() < CLOSE else 0.82 if d.get("crowded", false) and leg < 0 and dist() < CLOSE else 1.0), h[3], h[4], mv.get("type", "normal"), pts[0].lerp(pts[1], 0.4))
 				return true
 		var pd: Dictionary = game.field.double_of(foe)
 		if not pd.is_empty():
 			for k in 3:
 				var f := k / 2.0; var pts := Geometry3D.get_closest_points_between_segments(b0.lerp(b1, f), t0.lerp(t1, f), pd.p + Vector3(0, 0.15, 0), pd.p + Vector3(0, 1.72 * pd.s, 0))
-				if pts[0].distance_to(pts[1]) < 0.36 + thick: hit_i[i] = true; game.field.burst(pd, self); return true
+				if pts[0].distance_to(pts[1]) < 0.36 + thick: _land(i); game.field.burst(pd, self); return true
 		return false
 
 ## A grab goes through guard and parry. Anyone dodging, in the air or in the middle of an attack slips it.
 func be_grabbed(att: Fighter) -> void:
+	var was := foe; foe = att; _be_grabbed(att)
+	if game.teams and not tied(): foe = was
+func _be_grabbed(att: Fighter) -> void:
 	if puppet or invuln > 0.0 or game.phase != "fight" or air > 0.2: return
 	if st == S.ATTACK and mv.has("grab") and t <= mv.grab[1]: # both reached at once: they shove each other off
-		clashed = Time.get_ticks_usec() / 1e6; att.clashed = clashed; game.net.begin(att); game.sfx.play("thud", position); game.shake(0.12)
-		var n := -to_foe(); do_react("clash"); att.do_react("clash"); vel = n * 4.0; att.vel = -n * 4.0; game.net.commit(att); return
+		clashed = Time.get_ticks_usec() / 1e6; att.clashed = clashed; game.net.begin(att); game.sfx.play("thud", position); _shake(0.12)
+		var n := -to_foe(); do_react("clash"); att.do_react("clash"); vel = n * 4.0; att.vel = -n * 4.0; game.net.commit(att, self); return
 	var open := st == S.MOVE or st == S.GUARD or (st == S.ATTACK and threat() > 90.0 and not mv.has("surge")) or (st == S.REACT and (react.begins_with("parry") or react.begins_with("blockstun") or react in ["clash", "land"]))
 	if not open: return
 	game.net.begin(att); att.hit_i["grab"] = true; att.stats.grabs = att.stats.get("grabs", 0) + 1; react = "grabbed"; _enter(S.HELD, 0.08); vel = Vector3.ZERO; chain = 0; _buf = ""; guarding = false; holding = false
-	game.sfx.play("thud", position, 1.15); game.fx.flash(rig.chest_w, 0.9, Color(1.0, 0.82, 0.4)); game.shake(0.15); game.hud.banner("GRABBED", Color(1.0, 0.82, 0.4), 0.7)
-	att.enter_throw(); game.net.commit(att)
+	game.sfx.play("thud", position, 1.15); game.fx.flash(rig.chest_w, 0.9, Color(1.0, 0.82, 0.4)); _shake(0.15); _banner("GRABBED", Color(1.0, 0.82, 0.4), 0.7)
+	att.enter_throw(); game.net.commit(att, self)
 func enter_throw() -> void:
-	_wield(_for("throw")); move = "throw"; mv = d.moves.throw; hit_i = {}; holding = false; vel = Vector3.ZERO; _buf = ""; gain(9.0); _enter(S.EXEC, 0.08)
+	_wield(_for("throw")); move = "throw"; mv = d.moves.throw; hit_i = {}; _hit_on = {}; holding = false; vel = Vector3.ZERO; _buf = ""; gain(9.0); _enter(S.EXEC, 0.08)
 	yaw = atan2(foe.position.x - position.x, foe.position.z - position.z)
 ## While being thrown, the victim is swung around by whoever holds them
 func _carried(dt: float) -> bool:
@@ -730,7 +800,9 @@ func _carried(dt: float) -> bool:
 func take_hit(att: Fighter, dmg: float, qd: float, kind: String, type: String, at: Vector3, ranged := false) -> void:
 	if puppet: return
 	if st == S.DEAD or st == S.VEIL or st == S.HELD or st == S.EXEC or invuln > 0.0 or downed() or game.phase != "fight": return
-	game.net.begin(att); _take_hit(att, dmg, qd, kind, type, at, ranged); game.net.commit(att)
+	var was := foe; foe = att; hurt_by = att
+	game.net.begin(att); _take_hit(att, dmg, qd, kind, type, at, ranged); game.net.commit(att, self)
+	if game.teams and not tied(): foe = was
 func _take_hit(att: Fighter, dmg: float, qd: float, kind: String, type: String, at: Vector3, ranged: bool) -> void:
 	if st == S.DODGE and t >= DODGE_IFRAMES[0] and t <= DODGE_IFRAMES[1]: return
 	if not ranged and att.d.get("power", "") == "drink" and att.power >= 1.0: att.power -= 1.0; dmg *= DRINK_BONUS; qd *= DRINK_BONUS; game.fx.flash(at, 0.8, att.tint)
@@ -742,14 +814,14 @@ func _take_hit(att: Fighter, dmg: float, qd: float, kind: String, type: String, 
 			if toxic: att.power = 0.0
 			var plain := _plain_t > 0.0; _plain_t = 0.0
 			stats.parries += 1; gain(16.0 if not plain else 4.0); _parry_i = (_parry_i + 1) % 3; var pn: String = ["parry", "parry_b", "parry_c"][_parry_i]; qi = minf(d.qi, qi + (14.0 if not plain else 0.0)); guard_t = 99.0; guard_gap = 9.0; _flow = PARRY_FLOW_TIME # that press is spent: the next blow needs its own
-			game.sfx.play("parry", at); game.fx.sparks(at, n, 1.6, Color(0.65, 0.85, 1.0)); game.fx.flash(at, 1.3, Color(0.7, 0.88, 1.0)); game.shake(0.12)
+			game.sfx.play("parry", at); game.fx.sparks(at, n, 1.6, Color(0.65, 0.85, 1.0)); game.fx.flash(at, 1.3, Color(0.7, 0.88, 1.0)); _shake(0.12)
 			if ranged: _volley = VOLLEY; do_react(pn); return
 			if not plain: att.qi -= 16.0 if type == "normal" else 34.0
 			else: att.qi = maxf(1.0, att.qi - 6.0)
 			if type == "azure": _veil(); return
 			do_react(pn); vel = n * 1.6; _hitstop(att, 0.09)
 			if att.qi <= 0.0: att._break(self)
-			elif kind == "hook": att.do_react("hooked"); att.vel = n * pull_speed(); vel = Vector3.ZERO; game.hud.banner("PULLED IN", tint, 0.7) # the chain works both ways
+			elif kind == "hook": att.do_react("hooked"); att.vel = n * pull_speed(); vel = Vector3.ZERO; _banner("PULLED IN", tint, 0.7) # the chain works both ways
 			elif not plain and (kind != "light" or att.chain == 0): att.do_react("recoil")
 			return
 		stats.blocks += 1; att.heat_up(4.0); guard_gap = 9.0 # the next press counts, however soon
@@ -773,16 +845,16 @@ func _take_hit(att: Fighter, dmg: float, qd: float, kind: String, type: String, 
 	var heavy := kind != "light"; att.gain(5.0 if not heavy else 9.0); gain(2.0)
 	if toxic and poison <= 0.0:
 		att.power = minf(100.0, att.power + (VENOM_HEAVY if heavy else VENOM_LIGHT))
-		if att.power >= 100.0: att.power = 0.0; poison = VENOM_TIME; game.hud.banner("VENOM TAKES HOLD", att.tint, 0.9); game.fx.flash(rig.chest_w, 1.8, att.tint); game.sfx.play("veil", at, 0.7)
+		if att.power >= 100.0: att.power = 0.0; poison = VENOM_TIME; _banner("VENOM TAKES HOLD", att.tint, 0.9); game.fx.flash(rig.chest_w, 1.8, att.tint); game.sfx.play("veil", at, 0.7)
 	game.sfx.play("hit_heavy" if heavy else "hit%d" % randi_range(1, 3), at, randf_range(0.93, 1.07))
 	game.fx.ink(at, n + Vector3(0, 0.3, 0), 1.3 if heavy else 0.8, Color(0.22, 0.004, 0.006)); game.fx.sparks(at, n, 0.35, Color(1, 0.8, 0.5)); game.fx.slash_mark(at, att)
-	game.shake(0.28 if heavy else 0.1); _hitstop(att, 0.13 if heavy else 0.065)
+	_shake(0.28 if heavy else 0.1); _hitstop(att, 0.13 if heavy else 0.065)
 	glow = Color(1.0, 0.75, 0.62, 0.28)
 	if air > 0.3 and kind == "light": kind = "launch"
 	vel = n * ({light = 2.2 * float(att.d.get("push", 1.0)), heavy = 5.0, launch = 2.6, knock = 7.5, hook = -pull_speed()}[kind]); att.heat_up(8.0 if not heavy else 13.0)
 	yaw = lerp_angle(yaw, atan2(-n.x, -n.z), 0.6)
 	var cut_ := att.swing(); var side := cut_.x * att.fwd().z - cut_.z * att.fwd().x
-	if type == "crimson": game.slowmo(0.35, 0.35)
+	if type == "crimson": _slowmo(0.35, 0.35)
 	do_react({light = "hit_l" if side < 0 else "hit_r", heavy = "hit_heavy", launch = "launch", knock = "knock", hook = "hooked"}[kind])
 	_after_damage(att, dmg)
 
@@ -805,26 +877,26 @@ func _die(att: Fighter) -> void:
 
 func _break(att: Fighter) -> void:
 	qi = 0.0; att.stats.breaks += 1; do_react("broken"); game.sfx.play("guard_break", position); game.fx.flash(rig.chest_w, 2.2, Color(1.0, 0.75, 0.3)); game.fx.sparks(rig.chest_w, -to_foe(), 2.0, Color(1, 0.8, 0.4))
-	game.shake(0.35); game.slowmo(0.35, 0.4); game.hud.banner("GUARD BROKEN", Color(1.0, 0.78, 0.35), 1.1); vel = -to_foe() * 4.0
+	_shake(0.35); _slowmo(0.35, 0.4); _banner("GUARD BROKEN", Color(1.0, 0.78, 0.35), 1.1); vel = -to_foe() * 4.0
 
 func _hitstop(o: Fighter, s: float) -> void: stop = s; o.stop = s
 
 func _perfect_dodge() -> void:
-	game.net.begin(foe); _do_perfect_dodge(); game.net.commit(foe)
+	game.net.begin(foe); _do_perfect_dodge(); game.net.commit(foe, self)
 func _do_perfect_dodge() -> void:
 	var ty := foe.attack_type()
 	if ty == "azure" or ty == "crimson": _veil()
 	else:
-		qi = minf(d.qi, qi + 12.0); game.slowmo(0.4, 0.22); game.fx.flash(rig.chest_w, 0.9, tint); leave_ghost(0.4)
+		qi = minf(d.qi, qi + 12.0); _slowmo(0.4, 0.22); game.fx.flash(rig.chest_w, 0.9, tint); leave_ghost(0.4)
 
 ## Veilstep: vanish, reappear behind the attacker while they are wide open
 func _veil() -> void:
-	game.net.begin(foe); _do_veil(); game.net.commit(foe)
+	game.net.begin(foe); _do_veil(); game.net.commit(foe, self)
 func _do_veil() -> void:
 	stats.veils += 1; gain(30.0); air = 0.0; vy = 0.0; leave_ghost(0.7); game.fx.ink(rig.chest_w, Vector3.UP, 1.0, Color(0.03, 0.04, 0.06)); game.sfx.play("veil", position)
 	rig.visible = false; _back = true; _enter(S.VEIL, 0.0); chain = 0; hstep = 0; qi = minf(d.qi, qi + 25.0); _buf = ""; vel = Vector3.ZERO
 	foe.do_react("veiled"); foe.stop = 0.0
-	game.slowmo(0.28, 0.55); game.hud.banner("VEILSTEP", tint, 0.8); game.post_pulse(1.0)
+	_slowmo(0.28, 0.55); _banner("VEILSTEP", tint, 0.8); _pulse(1.0)
 
 func clear_ghosts() -> void:
 	for k in _ghosts.size(): _ghosts[k].visible = false; _ghost_t[k] = 0.0
@@ -850,10 +922,10 @@ func _ghost_tick(dt: float) -> void:
 		_ghost_next = 0.075; leave_ghost(0.28)
 
 func _begin_exec() -> void:
-	game.net.begin(foe); stats.execs += 1; _wield(_for("execute")); move = "execute"; mv = d.moves.execute; hit_i = {}; _enter(S.EXEC, 0.1)
-	foe.react = "held"; foe._enter(S.HELD, 0.12); foe.vel = Vector3.ZERO; foe.holding = false
+	game.net.begin(foe); stats.execs += 1; _wield(_for("execute")); move = "execute"; mv = d.moves.execute; hit_i = {}; _hit_on = {}; _enter(S.EXEC, 0.1)
+	foe.foe = self; foe.react = "held"; foe._enter(S.HELD, 0.12); foe.vel = Vector3.ZERO; foe.holding = false
 	yaw = atan2(foe.position.x - position.x, foe.position.z - position.z); foe.yaw = yaw + PI
-	game.start_exec_cam(self); game.hud.banner("EXECUTION", Color(0.95, 0.2, 0.15), 1.2); game.net.commit(foe)
+	game.start_exec_cam(self); _banner("EXECUTION", Color(0.95, 0.2, 0.15), 1.2); game.net.commit(foe, self)
 
 func _tick_exec(dt: float) -> void:
 	vel = Vector3.ZERO
@@ -861,7 +933,7 @@ func _tick_exec(dt: float) -> void:
 	if mv.has("turn") and t >= mv.turn[0] and t <= mv.turn[1]: yaw = wrapf(yaw + deg_to_rad(mv.turn[2]) * dt / (mv.turn[1] - mv.turn[0]), -PI, PI)
 	var thrown := move.begins_with("throw")
 	if mv.has("follow") and not puppet and t >= mv.follow[0] and t <= mv.follow[1] and _buf in ["light", "heavy"]: # keep hold and carry on
-		move = "throw_l" if _buf == "light" else "throw_h"; mv = d.moves[move]; hit_i = {}; _buf = ""; _enter(S.EXEC, 0.08); return
+		move = "throw_l" if _buf == "light" else "throw_h"; mv = d.moves[move]; hit_i = {}; _hit_on = {}; _buf = ""; _enter(S.EXEC, 0.08); return
 	if not thrown and t < mv.exec[0][0]: position = position.lerp(want, 1.0 - pow(0.0005, dt))
 	for i in mv.exec.size():
 		var e: Array = mv.exec[i]
@@ -870,16 +942,16 @@ func _tick_exec(dt: float) -> void:
 			var at := foe.rig.chest_w; var n := -foe.to_foe()
 			foe.hp -= e[1]; stats.dmg += e[1]; heat_up(7.0); combo += 1; combo_t = 2.0
 			game.sfx.play("hit_heavy", at); game.fx.ink(at, n + Vector3(0, 0.4, 0), 0.6 if thrown else 1.6, Color(0.24, 0.004, 0.006)); game.fx.sparks(at, n, 0.8, Color(1, 0.8, 0.5)); foe.glow = Color(1, 0.75, 0.62, 0.35)
-			game.shake(0.3); stop = 0.05 if thrown else 0.12; foe.stop = stop
+			_shake(0.3); stop = 0.05 if thrown else 0.12; foe.stop = stop
 			if i == mv.exec.size() - 1:
 				if thrown:
 					foe.air = 0.0; foe.qi = maxf(1.0, foe.qi - 18.0); game.fx.dust(foe.position + Vector3(0, 0.05, 0), 0.5); game.sfx.play("thud", foe.position)
-					if mv.has("quake"): game.shake(mv.quake); game.sfx.play("quake", foe.position)
-				else: game.slowmo(0.25, 0.5); game.end_exec_cam()
+					if mv.has("quake"): _shake(mv.quake); game.sfx.play("quake", foe.position)
+				else: _slowmo(0.25, 0.5); game.end_exec_cam()
 				if foe.hp <= 0.0 and not game.training: foe._die(self)
 				else: foe.hp = maxf(foe.hp, 1.0); foe.qi = foe.qi if thrown else foe.d.qi * 0.6; foe.vel = n * 7.0; foe.do_react("knock")
 			else: foe._start_blend(0.05); foe.t = 0.0; foe._vel_p[Rig.CPIT] -= 260.0; foe._vel_p[Rig.CYAW] += 300.0 * (1.0 if i % 2 == 0 else -1.0)
-			game.net.commit(foe)
+			game.net.commit(foe, self)
 	if t >= mv.dur: _to_move()
 
 # --- animation -----------------------------------------------------------------

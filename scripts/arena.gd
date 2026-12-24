@@ -66,6 +66,26 @@ const MAPS := [
 		tint = {rock = [Color(0.10, 0.082, 0.078), Color(0.038, 0.031, 0.031)]}, heat = {rock = 0.16, iron = 0.05}, air = "ember", mist = Color(0.55, 0.20, 0.08, 0.10), wind = -26.0},
 ]
 static func count() -> int: return MAPS.size()
+## Not among the duelling grounds: the select screen never offers it
+const FORTRESS := 100
+const FORT := {id = "fortress", name = "ASHEN FORTRESS", text = "It has fallen before. It remembers how",
+	sun = [Vector3(0.62, 0.52, 0.60), Color(1.0, 0.70, 0.46), 2.3], fill = [Vector3(-0.5, 0.6, -0.8), Color(0.60, 0.62, 0.86), 0.75],
+	lamps = [Vector3(8.3, 1.8, 21.5), Vector3(-8.3, 1.8, 21.5), Vector3(8.3, 1.8, 29), Vector3(-8.3, 1.8, 29), Vector3(0, 3.6, 14.1), Vector3(10.0, 2.6, 9.5), Vector3(-10.0, 2.6, 9.5), Vector3(10.0, 2.6, -8.9), Vector3(-10.0, 2.6, -8.9), Vector3(0, 3.4, -14), Vector3(6.6, 2.0, -22.5), Vector3(-6.6, 2.0, -22.5), Vector3(6.6, 2.0, -27.5), Vector3(-6.6, 2.0, -27.5), Vector3(0, 3.2, -33.8)], lamp = [Color(1.0, 0.50, 0.20), 4.4, 10.0],
+	sky = {moon_dir = Vector3(0.62, 0.30, 0.60), low_col = Vector3(0.46, 0.22, 0.11), top_col = Vector3(0.11, 0.10, 0.16), warm = Vector3(0.55, 0.22, 0.07), halo_col = Vector3(1.5, 0.75, 0.32), cloud_col = Vector3(0.20, 0.15, 0.16), cloud_lit = Vector3(0.95, 0.42, 0.18), cover = 0.12, disc = 0.0},
+	ambient = [Color(0.62, 0.55, 0.58), 0.62], fog = [Color(0.30, 0.19, 0.15), 0.0075, 0.06], volume = [0.004, Color(1.0, 0.82, 0.68)], exposure = 1.25,
+	air = "ash", mist = Color(0.42, 0.30, 0.26, 0.10), wind = -15.0}
+static func info(i: int) -> Dictionary: return FORT if i == FORTRESS else MAPS[i]
+func root_of(i: int) -> Node3D: build(i); return _built[i].root
+## Give a separately built piece the materials of a map
+func dress(a: Node3D, i: int) -> void:
+	build(i); var mats: Dictionary = _built[i].mats
+	for mi: MeshInstance3D in a.find_children("*", "MeshInstance3D", true, false):
+		for k in mi.mesh.get_surface_count():
+			var n := mi.mesh.surface_get_material(k).resource_name.get_slice(".", 0)
+			if not mats.has(n): mats[n] = _material(n, load(T + "noise.png"), info(i))
+			mi.set_surface_override_material(k, mats[n])
+## Falling ash and mist go where the player goes
+func follow(p: Vector3) -> void: leaves.position = Vector3(p.x, 6.0, p.z)
 
 func _ready() -> void:
 	add_child(_we); show_map(0)
@@ -106,7 +126,7 @@ func _material(n: String, noise: Texture2D, map: Dictionary) -> Material:
 ## Load and set up a map without showing it yet
 func build(i: int) -> void:
 	if _built.has(i): return
-	var d: Dictionary = MAPS[i]; var root := Node3D.new(); root.visible = false; add_child(root)
+	var d: Dictionary = info(i); var root := Node3D.new(); root.visible = false; add_child(root)
 	var a: Node3D = load("res://assets/models/%s.glb" % d.id).instantiate(); root.add_child(a); var noise: Texture2D = load(T + "noise.png"); var mats := {}
 	for mi: MeshInstance3D in a.find_children("*", "MeshInstance3D", true, false):
 		for k in mi.mesh.get_surface_count():
@@ -131,7 +151,7 @@ func build(i: int) -> void:
 	e.volumetric_fog_density = d.volume[0]; e.volumetric_fog_albedo = d.volume[1]; e.volumetric_fog_length = 48.0; e.volumetric_fog_anisotropy = 0.55; e.volumetric_fog_ambient_inject = 0.15; e.volumetric_fog_sky_affect = 0.0
 	var pr := ReflectionProbe.new(); pr.size = Vector3(60, 24, 60); pr.position = Vector3(0, 2.2, 0); pr.update_mode = ReflectionProbe.UPDATE_ONCE; pr.interior = false; pr.cull_mask = 1; pr.ambient_mode = ReflectionProbe.AMBIENT_DISABLED; pr.intensity = 0.9; root.add_child(pr)
 	var air := _air(d.air); root.add_child(air); var ms := _mist(d.mist); root.add_child(ms)
-	_built[i] = {root = root, env = e, sun = su, lamps = ls, air = air, mist = [ms], lamp_e = d.lamp[1]}
+	_built[i] = {root = root, env = e, sun = su, lamps = ls, air = air, mist = [ms], lamp_e = d.lamp[1], mats = mats}
 
 ## What drifts through the air: maple or bamboo leaves, snow, or embers
 func _air(kind: String) -> GPUParticles3D:
@@ -144,6 +164,8 @@ func _air(kind: String) -> GPUParticles3D:
 		"snow":
 			g.amount = 900; g.lifetime = 7.0; g.preprocess = 7.0; pm.gravity = Vector3(0.25, -0.35, 0.1); pm.initial_velocity_min = 0.6; pm.initial_velocity_max = 1.4; pm.direction = Vector3(1, -0.8, 0.3); pm.scale_min = 0.35; pm.scale_max = 1.0
 			q.size = Vector2(0.10, 0.10); m.albedo_texture = load(T + "fx_glow.png"); m.albedo_color = Color(0.92, 0.95, 1.0, 0.95); m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		"ash":
+			g.amount = 420; g.local_coords = false; pm.gravity = Vector3(0.2, -0.22, 0.1); pm.scale_min = 0.3; pm.scale_max = 0.9; q.size = Vector2(0.07, 0.07); m.albedo_texture = load(T + "fx_glow.png"); m.albedo_color = Color(0.62, 0.56, 0.54, 0.8); m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		"ember":
 			g.amount = 320; g.lifetime = 6.0; g.preprocess = 6.0; g.position = Vector3(0, -2.5, 0); pm.emission_box_extents = Vector3(19, 0.6, 19); pm.gravity = Vector3(0.05, 0.35, 0.0); pm.direction = Vector3(0.2, 1, 0.1); pm.initial_velocity_min = 0.5; pm.initial_velocity_max = 1.6; pm.turbulence_noise_strength = 1.4; pm.scale_min = 0.3; pm.scale_max = 1.0
 			g.visibility_aabb = AABB(Vector3(-22, -3, -22), Vector3(44, 22, 44)); q.size = Vector2(0.085, 0.085); m.albedo_texture = load(T + "fx_glow.png"); m.albedo_color = Color(5.0, 1.5, 0.30); m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD; m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED

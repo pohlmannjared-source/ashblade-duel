@@ -15,13 +15,13 @@ func _ready() -> void:
 	var bg := StyleBoxFlat.new(); bg.bg_color = Color(0.02, 0.02, 0.03, 0.9); bg.border_color = Color(0.7, 0.5, 0.25, 0.7); bg.border_width_left = 3; bg.set_content_margin_all(14); bg.content_margin_left = 24; bg.content_margin_right = 24; add_theme_stylebox_override("panel", bg)
 	var col := VBoxContainer.new(); col.add_theme_constant_override("separation", 4); add_child(col)
 	var head := _lab("CONTROLS", 28, Color(0.95, 0.9, 0.8)); col.add_child(head)
-	var grid := GridContainer.new(); grid.columns = 4; grid.add_theme_constant_override("h_separation", 8); grid.add_theme_constant_override("v_separation", 3); col.add_child(grid)
+	var grid := GridContainer.new(); grid.columns = 4; grid.add_theme_constant_override("h_separation", 8); grid.add_theme_constant_override("v_separation", 2); col.add_child(grid)
 	for s in ["", "Keyboard / mouse", "Alternative", "Gamepad"]: grid.add_child(_lab(s, 16, Color(1.0, 0.62, 0.42)))
 	for a: String in Binds.NAMES:
 		var l := _lab(Binds.NAMES[a], 15, Color(0.88, 0.84, 0.76)); l.custom_minimum_size.x = 250; grid.add_child(l)
 		slots[a] = []
 		for i in 3:
-			var b := Button.new(); b.custom_minimum_size = Vector2(190, 24); b.add_theme_font_size_override("font_size", 15); b.clip_text = true
+			var b := Button.new(); b.custom_minimum_size = Vector2(190, 23); b.add_theme_font_size_override("font_size", 15); b.clip_text = true
 			for st in ["normal", "hover", "focus", "pressed", "disabled"]:
 				var sb: StyleBoxFlat = get_theme_stylebox(st, "Button").duplicate(); sb.content_margin_top = 0; sb.content_margin_bottom = 0; sb.content_margin_left = 8; sb.content_margin_right = 8
 				if st in ["normal", "disabled"]: sb.bg_color = Color(0.13, 0.12, 0.13, 0.9 if st == "normal" else 0.35)

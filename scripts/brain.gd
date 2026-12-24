@@ -24,6 +24,8 @@ class Human extends Brain:
 				var act := b
 				if guard: for c: String in Binds.CHORDS: if Binds.CHORDS[c] == b and f.qi >= f.d["cost_" + c]: act = c
 				if act == "lock": f.toggle_lock()
+				elif act == "next":
+					if game.teams: game.siege.cycle(1)
 				else: f.press(act)
 			_was[b] = on
 		var cb: Basis = game.cam.global_transform.basis
@@ -170,3 +172,42 @@ class Cpu extends Brain:
 				if foe.st != Fighter.S.REACT or foe.t > 1.0: _plan_t = 0.0 # they are getting up
 				out.mv = -to * 0.5 if dist < 3.0 else side * _strafe * 0.5
 		return out
+
+## A CPU fighter in a siege: goes where the fight is won, and fights as in a duel once someone is close
+class Sieger extends Cpu:
+	var siege: Siege
+	var _pick_t := 0.0
+	var _tap := 0.0
+	func think(f: Fighter, dt: float) -> Dictionary:
+		var out := {mv = Vector3.ZERO, guard = false, sprint = false}
+		if f.game.phase != "fight": return out
+		_pick_t -= dt; _tap -= dt
+		if not f.tied():
+			var m := siege.menace(f)
+			if m != null and m != f.foe and f.foe.threat() > 0.8 and f.st != Fighter.S.ATTACK: f.foe = m; _pick_t = 1.0
+			elif _pick_t <= 0.0 or not siege.up(f.foe): _pick_t = randf_range(0.5, 0.9); if f.st != Fighter.S.ATTACK: f.foe = siege.choose(f)
+		var duty := siege.duty(f); var post: Vector3 = duty[0]; var at := f.position; var foe := f.foe; var d := f.dist()
+		var seen: bool = siege.up(foe) and siege.room(foe.position) == siege.room(at)
+		var fight: bool = seen and (d < 4.0 or (d < 8.5 and Field._flat(foe.position, post) < duty[1]) or (d < 6.5 and foe.foe == f and foe.threat() < 1.0))
+		if f.tied() or f.st == Fighter.S.REACT or f.st == Fighter.S.JUMP or (fight and not (siege.stage == 0 and siege.attacks(f) and _at_gate(f, d))):
+			if not f.locked: f.locked = true
+			if fight and not siege.may_press(f): _combo = 0; _plan = "circle"; _plan_t = maxf(_plan_t, 0.3)
+			var o := super.think(f, dt)
+			if o.mv.length() > 0.2 and not f.st in [Fighter.S.ATTACK, Fighter.S.EXEC]: # not into a wall, and not away from the post for long
+				var pull := (post - at) * Vector3(1, 0, 1); var far: float = pull.length() - duty[1] - 1.5
+				if far > 0.0 and not foe.foe == f: o.mv = (o.mv + pull.normalized() * minf(far, 1.5)).limit_length(1.0)
+				if not siege.inside(at + o.mv * 0.6): _strafe = -_strafe if _strafe != 0.0 else 1.0
+			return o
+		f.locked = false; _combo = 0
+		if siege.stage == 0 and siege.attacks(f) and Field._flat(at, post) < 0.9: # hew at the gate
+			out.mv = Vector3(0, 0, -1)
+			if _tap <= 0.0 and f._buf == "" and (f.can_act() or (f.st == Fighter.S.ATTACK and f.t > f.mv.cancel - 0.12)): _tap = 0.1; f.press("light" if randf() < 0.8 or f.qi < 40.0 else "heavy")
+			return out
+		if f.st == Fighter.S.ATTACK: return out
+		var goal := foe.position if seen and siege.stage == 2 else post
+		var far2 := Field._flat(at, goal)
+		if far2 > 0.7: out.mv = siege.way(at, goal, siege.flanks(f)) * clampf(far2, 0.4, 1.0); out.sprint = far2 > 3.5
+		elif siege.up(foe): f.locked = true # wait, facing where they will come from
+		return out
+	## At the gate already and nobody is bothering: keep at it
+	func _at_gate(f: Fighter, d: float) -> bool: return Field._flat(f.position, Vector3(f.position.x, 0, 17.5)) < 1.2 and absf(f.position.x) < 2.6 and d > 3.6 and f.foe.foe != f

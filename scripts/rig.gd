@@ -89,6 +89,13 @@ func setup(d: Dictionary, other := {}) -> void:
 		for i in ids.size(): len_.append(pts[i].distance_to(pts[i + 1]))
 		_chains.append({ids = ids, rest = pts, len = len_, parent = _b[c.parent], kind = c.kind, stiff = float(c.stiff), p = pts.duplicate(), q = pts.duplicate()})
 
+## Fewer triangles for whoever is not the centre of attention
+var _detail := 1.0
+func detail(k: float) -> void:
+	if k == _detail: return
+	for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false): mi.lod_bias *= k / _detail
+	_detail = k
+
 func _kit(d: Dictionary, who: String) -> Dictionary:
 	var k := {fists = d.get("fists", false), dual = d.get("dual", false), gap = d.gap, blade = d.blade, a = null, b = null, chain = null, whip = null, canopy = null, file = d.weapon}
 	if not k.fists: k.a = _part(d.weapon, who)

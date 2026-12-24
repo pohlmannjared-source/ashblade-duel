@@ -118,6 +118,7 @@ func _open_map() -> void:
 	if mode == "online":
 		if game.net.host: game.net.set_map(mcur, false)
 		elif game.net.map[0] >= 0: map_moved()
+func _siege() -> bool: return mode.begins_with("siege")
 func _guest() -> bool: return mode == "online" and not game.net.host
 func _map_act(a: String) -> void:
 	if a == "back":
@@ -187,7 +188,9 @@ func _process(dt0: float) -> void:
 		var was: float = _mroll; _mroll -= dt
 		if _mroll <= 0.0: _mroll = 0.0; _map_move(randi() % Arena.count()); _map_choose()
 		elif int(was * 16.0) != int(_mroll * 16.0): game.sfx.play("ui", game.cam.position, 1.3)
-	if stage == "locked" and _st > LOCK_TIME: _open_map()
+	if stage == "locked" and _st > LOCK_TIME:
+		if _siege(): stage = "vs"; _st = 0.0; game.arena.build(Arena.FORTRESS); game.sfx.play("gong", game.cam.position); game.shake(0.4)
+		else: _open_map()
 	elif stage == "mapped" and _st > MAP_TIME: stage = "vs"; _st = 0.0; game.arena.build(game.map_now); game.sfx.play("gong", game.cam.position); game.sfx.play("quake", game.cam.position); game.shake(0.5)
 	elif stage == "vs" and _st > VS_TIME: stage = "done"; _go()
 	queue_redraw()
@@ -195,7 +198,8 @@ func _go() -> void:
 	if mode == "online":
 		if game.net.host: game.net.start()
 		return # the guest waits for the host's word
-	game.pick = cur[0]; game.rival = -1 if _surprise else cur[1]; game.save_settings(); game._menu.launch(mode, cur[1])
+	game.pick = cur[0]; if not _siege(): game.rival = -1 if _surprise else cur[1]
+	game.save_settings(); game._menu.launch(mode, cur[1])
 
 # --- input
 func _input(e: InputEvent) -> void:
@@ -299,7 +303,7 @@ func _txt(f: Font, p: Vector2, s: String, sz: int, c: Color, al := HORIZONTAL_AL
 	draw_string(f, p, s, al, w, sz, c)
 func _who(s: int) -> String:
 	if s == 0: return "YOU" if mode == "online" else "1P"
-	return {cpu = "CPU", training = "DUMMY", versus = "2P", online = "FRIEND"}[mode]
+	return {cpu = "CPU", siege = "ALLY", siege3 = "ALLY", training = "DUMMY", versus = "2P", online = "FRIEND"}[mode]
 
 func _draw() -> void:
 	if stage in ["vs", "done"]: _draw_vs(); return
@@ -312,7 +316,7 @@ func _draw() -> void:
 	draw_colored_polygon(PackedVector2Array([Vector2(W * 0.5 - 250, top), Vector2(W * 0.5 + 250, top), Vector2(W * 0.5 + 215, top + 50), Vector2(W * 0.5 - 215, top + 50)]), Color(0.03, 0.03, 0.04, 0.88))
 	draw_line(Vector2(W * 0.5 - 215, top + 50), Vector2(W * 0.5 + 215, top + 50), GOLD, 2.0, true)
 	_txt(_big, Vector2(0, top + 37), "CHARACTER  SELECT", 32, Color(0.98, 0.95, 0.88), HORIZONTAL_ALIGNMENT_CENTER, W, 0)
-	_txt(_small, Vector2(0, top + 72), {cpu = "DUEL THE CPU", training = "TRAINING", versus = "LOCAL VERSUS", online = "ONLINE DUEL"}[mode], 15, GOLD, HORIZONTAL_ALIGNMENT_CENTER, W, 4)
+	_txt(_small, Vector2(0, top + 72), {cpu = "DUEL THE CPU", siege = "SIEGE, TWO AGAINST TWO", siege3 = "SIEGE, THREE AGAINST THREE", training = "TRAINING", versus = "LOCAL VERSUS", online = "ONLINE DUEL"}[mode], 15, GOLD, HORIZONTAL_ALIGNMENT_CENTER, W, 4)
 	for s in 2: _draw_side(s, intro)
 	var active := [true, true] if _two() or mode == "online" else [not _busy(0), _busy(0)]
 	for i in RND + 1:
@@ -342,7 +346,7 @@ func _draw() -> void:
 	elif mode == "versus" and _two(): tip = "Player 1: %s     Player 2: gamepad, A to choose, B to go back" % ("gamepad 1 or keyboard" if _pads() > 1 else "keyboard or mouse")
 	elif mode == "versus": tip = "No gamepad found, so player 1 chooses for both. Player 2 needs a gamepad to fight."
 	elif stage != "pick": tip = ""
-	elif _busy(0): tip = "Now choose your opponent     Esc  change your fighter"
+	elif _busy(0): tip = ("Now choose your ally" if _siege() else "Now choose your opponent") + "     Esc  change your fighter"
 	_txt(_small, Vector2(0, H - 14), tip, 15, Color(0.86, 0.83, 0.76), HORIZONTAL_ALIGNMENT_CENTER, W, 4)
 	for s in 2: if _lt[s] < 0.3: draw_rect(Rect2(W * 0.5 * s, 0, W * 0.5, H), Color(1, 0.95, 0.85, 0.5 * (1.0 - _lt[s] / 0.3)))
 	if stage == "locked" and _st > LOCK_TIME - 0.15: draw_rect(Rect2(0, 0, W, H), Color(1, 1, 1, (_st - LOCK_TIME + 0.15) / 0.15))
@@ -389,10 +393,10 @@ func _draw_vs() -> void:
 		var nk := 1.0 - pow(1.0 - clampf((_st - 0.18) / 0.25, 0, 1), 3.0); var nx := dir * (1.0 - nk) * 600.0
 		var al := HORIZONTAL_ALIGNMENT_LEFT if s == 0 else HORIZONTAL_ALIGNMENT_RIGHT
 		_txt(_big, Vector2(46 + nx, H - 74 if s == 0 else 104), Moves.ROSTER[cur[s]].name, 88, Color.WHITE, al, W - 92, 14); _txt(_small, Vector2(50 + nx, H - 40 if s == 0 else 138), Moves.ROSTER[cur[s]].title, 24, c.lightened(0.55), al, W - 100, 6)
-	_txt(_small, Vector2(0, H - 18), Arena.MAPS[game.map_now].name, 22, Color(GOLD.r, GOLD.g, GOLD.b, clampf(_st * 3.0 - 1.0, 0, 1)), HORIZONTAL_ALIGNMENT_CENTER, W, 6)
+	_txt(_small, Vector2(0, H - 18), Arena.info(Arena.FORTRESS if _siege() else game.map_now).name, 22, Color(GOLD.r, GOLD.g, GOLD.b, clampf(_st * 3.0 - 1.0, 0, 1)), HORIZONTAL_ALIGNMENT_CENTER, W, 6)
 	var top := Vector2(W * 0.5 + sk * 0.5, 0); var bot := Vector2(W * 0.5 - sk * 0.5, H)
 	draw_line(top, bot, Color(1.0, 0.75, 0.35, 0.35 * k), 26.0, true); draw_line(top, bot, Color(1.0, 0.95, 0.8, k), 6.0, true)
 	var vk := clampf((_st - 0.12) / 0.16, 0, 1); var z := lerpf(4.0, 1.0, 1.0 - pow(1.0 - vk, 3.0)) + 0.02 * _st
-	if vk > 0.0: draw_set_transform(Vector2(W * 0.5, H * 0.5), 0.0, Vector2(z, z)); _txt(_big, Vector2(-200, 64), "VS", 190, Color(GOLD.r, GOLD.g, GOLD.b, vk), HORIZONTAL_ALIGNMENT_CENTER, 400, 22); draw_set_transform(Vector2.ZERO)
+	if vk > 0.0: draw_set_transform(Vector2(W * 0.5, H * 0.5), 0.0, Vector2(z, z)); _txt(_big, Vector2(-200, 64), "&" if _siege() else "VS", 190, Color(GOLD.r, GOLD.g, GOLD.b, vk), HORIZONTAL_ALIGNMENT_CENTER, 400, 22); draw_set_transform(Vector2.ZERO)
 	var fl := maxf(1.0 - _st / 0.18, exp(-absf(_st - 0.28) * 14.0) * 0.55); fl = maxf(fl, clampf((_st - VS_TIME + 0.12) / 0.12, 0, 1) if mode != "online" else 0.0)
 	draw_rect(Rect2(0, 0, W, H), Color(1, 1, 1, clampf(fl, 0, 1)))

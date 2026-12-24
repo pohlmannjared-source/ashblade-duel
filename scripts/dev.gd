@@ -406,7 +406,7 @@ func _select_test() -> void:
 	_expect("a click chooses", s.locked[0]); await _tap(KEY_RIGHT) ; s.cur[1] = SelectScreen.RND; await _tap(KEY_ENTER); await _wait(1.0); _expect("random settles on a fighter", s.locked[1] and s.cur[1] < SelectScreen.RND)
 	await _wait(1.6); mv.position = get_viewport().get_screen_transform() * (s._card_pos(Arena.count()) + SelectScreen.CARD * 0.5); mv.global_position = mv.position; Input.parse_input_event(mv); await _frames(); _expect("the mouse moves over the stages", s.mcur == Arena.count()); await _tap(KEY_ENTER); await _wait(1.0); _expect("random settles on a stage", s.stage == "mapped" and g.map_now < Arena.count() and g.map == Arena.count())
 	await _wait(1.6); await _tap(KEY_ENTER); await _wait(0.4); _expect("Enter skips the versus splash", g.phase == "intro"); _expect("random stays random next time", g.rival == -1)
-	g.quit_to_menu(); await _wait(0.2); m.open_select("training"); await _wait(0.4); await _tap(KEY_ESCAPE); _expect("Esc leaves to the main menu", m.select == null and m._box.visible and m._box.get_child_count() == 8 and g.phase == "menu"); if shoot: await _wait(0.4); _snap("sel_menu")
+	g.quit_to_menu(); await _wait(0.2); m.open_select("training"); await _wait(0.4); await _tap(KEY_ESCAPE); _expect("Esc leaves to the main menu", m.select == null and m._box.visible and m._box.get_child_count() == 9 and g.phase == "menu"); if shoot: await _wait(0.4); _snap("sel_menu")
 	m.open_select("versus"); await _wait(0.4); s = m.select; print("   gamepads: ", s._pads()); if s._two():
 		var c0: int = s.cur[0]; var c1: int = s.cur[1]; _pad(JOY_BUTTON_DPAD_RIGHT, true); await _frames(); _pad(JOY_BUTTON_DPAD_RIGHT, false); await _frames(); _expect("the gamepad moves player 2 only", s.cur[0] == c0 and s.cur[1] == (c1 + 1) % (SelectScreen.RND + 1))
 		_axis(JOY_AXIS_LEFT_X, -1.0); await _frames(); _axis(JOY_AXIS_LEFT_X, -0.9); await _frames(); _axis(JOY_AXIS_LEFT_X, 0.0); await _frames(); _expect("one push of the stick is one step", s.cur[1] == c1)
@@ -457,6 +457,7 @@ func _go() -> void:
 	if g._dev == "--select" and _arg("each", "") != "": _select_each(); return
 	if g._dev == "--select": _select_test(); return
 	if g._dev == "--net": _net_test(); return
+	if g._dev == "--crew": _crew_test(); return
 	if g._dev == "--reel": _reel(); return
 	if g._dev == "--contact": _contact(); return
 	if g._dev == "--answer": _answer_test(); return
@@ -469,10 +470,183 @@ func _go() -> void:
 	if g._dev == "--rebind": _rebind_test(); return
 	if g._dev == "--tour" and _arg("only", "") == "online": _online_tour(); return
 	if g._dev == "--tour": _tour(); return
+	if g._dev == "--siege" and _arg("test", "") != "": _siege_test(); return
+	if g._dev == "--siege" and _arg("tour", "") != "": _fort_tour(); return
+	if g._dev == "--siege" and _arg("ui", "") != "": _siege_ui(); return
+	if g._dev == "--siege" or _arg("siege", "") != "": _siege_go(); return
 	seed(int(_arg("seed", "1"))); g._menu.visible = false; g.pick = int(_arg("a", "0")); g.rival = int(_arg("b", "1")); g.start_match("cpu")
 	var c := Brain.Cpu.new(); c.skill = float(_arg("s1", "0.5")); g.f1.brain = c; g.f2.brain.skill = float(_arg("s2", "0.5"))
 	if _arg("turtle", "") != "": g.f1.brain = Masher.new() if _arg("turtle", "") == "mash" else Turtle.new()
 	if g._dev == "--bench": g.quality = int(_arg("q", "1")); g.arena.set_quality(g.quality); DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED); Engine.max_fps = 0; var w := get_window(); w.borderless = true; w.size = Vector2i(1920, 1080); w.position = Vector2i.ZERO
+## --siege seed= who=a,b,c,d s1= s2= [halves=2] [pics=name every=60 count=12 from=0 stage=]  CPU only. test=1: the player's part
+func _siege_go() -> void:
+	seed(int(_arg("seed", "1"))); g._menu.visible = false; var w := Array(_arg("who", "0,2,1,3").split(",")).map(func(x): return int(x)); g.pick = w[0]; g.start_siege(w)
+	for f: Fighter in g.fighters: f.brain.skill = float(_arg("s1" if f.team == 0 else "s2", "0.5"))
+	if g._dev == "--bench": g.quality = int(_arg("q", "1")); g.arena.set_quality(g.quality); DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED); Engine.max_fps = 0; var win := get_window(); win.borderless = true; win.size = Vector2i(1920, 1080); win.position = Vector2i.ZERO
+	if _arg("stage", "") != "":
+		await _wait(1.8); for k in int(_arg("stage", "")): g.siege._advance()
+		for f: Fighter in g.fighters: g.siege._place(f)
+## Pictures of the way into a siege and out of it: --siege ui=1 human=1 [per=3]
+func _siege_ui() -> void:
+	await _wait(0.8); _snap("menu"); g._menu.open_controls(); await _wait(0.4); _snap("controls"); g._menu.close_controls(); await _wait(0.2); g._menu.open_siege(); await _wait(0.3); _snap("sizes"); g._menu.open_select("siege" + _arg("per", "")); await _wait(0.8); var s: SelectScreen = g._menu.select; s.act(0, "ok"); await _wait(0.6); s.act(0, "right"); await _wait(0.6); _snap("ally"); s.act(0, "ok"); await _wait(1.9); _snap("splash"); await _wait(2.6)
+	_expect("the select screen leads into a siege", g.teams and g.phase in ["intro", "fight"] and g.fighters.size() == (6 if _arg("per", "") == "3" else 4)); _snap("intro"); await _wait(2.2); print("  ", g.fighters.map(func(f): return f.d.model))
+	_expect("the player steers their own fighter", g.f1.brain is Brain.Human and g.fighters[1].brain is Brain.Sieger); await _wait(3.0); _snap("alone")
+	g._menu.toggle_pause(); await get_tree().create_timer(0.3).timeout; _snap("pause"); g._menu.toggle_pause()
+	g.f1.hp = 0.0; g.f1._die(g.f2); await _wait(3.4); _snap("down"); g.siege.gate = 700.0; g.siege.clock = 0.0; await _wait(2.0); _snap("turn"); await _wait(4.6); _snap("defend"); await _wait(2.5); g.siege.clock = 0.0; await _wait(2.0); _snap("end")
+	_expect("it ends", g.phase == "end"); get_tree().quit()
+var _stuck := {}
+var _was_stage := -1
+func _siege_watch(dt: float) -> void:
+	if _arg("test", "") != "" or _arg("ui", "") != "" or _arg("tour", "") != "" or not g.teams: return
+	var s: Siege = g.siege; var tag := "[%d] " % int(_arg("seed", "1"))
+	for f: Fighter in g.fighters:
+		if not f.position.is_finite() or not f.rig.tip.is_finite(): print(tag, "FAIL NAN ", f.d.name, " ", f.move, " ", f.react); get_tree().quit(1)
+		if s.solid(f.position): seen["inside something %s" % f.d.name] = f.position.snappedf(0.1)
+		if not s.inside(f.position, 0.35): seen["out %s %s" % [f.d.name, Fighter.S.keys()[f.st]]] = f.position.snappedf(0.1)
+		if g.phase == "fight" and s.up(f): # wants to walk, but gets nowhere
+			var k: Array = _stuck.get_or_add(f, [f.position, 0.0, 0.0]); k[1] += dt
+			if k[1] > 3.0:
+				if f._want.length() > 0.5 and f.can_act() and f.position.distance_to(k[0]) < 0.25: k[2] += 1.0
+				else: k[2] = 0.0
+				if k[2] >= 2.0: seen["stuck %s stage %d" % [f.d.name, s.stage]] = f.position.snappedf(0.1)
+				k[0] = f.position; k[1] = 0.0
+			var kind: String = Fighter.S.keys()[f.st]; res[kind] = res.get(kind, 0.0) + dt
+			if s.may_press(f) == false: res["waits"] = res.get("waits", 0.0) + dt
+	if g.phase == "fight" and s.stage != _was_stage: print(tag, "half %d stage %d at %.0f s  hp %s" % [s.half, s.stage, s.used, g.fighters.map(func(f): return int(f.hp))]); _was_stage = s.stage
+	if g.phase in ["turn", "end"] and last == "fight": print(tag, "HALF %d  %s  in %.0f s   downs %s" % [s.half, s.told(s.half), s.used, g.fighters.map(func(f): return "%s %d" % [f.d.name, f.wins])]); _was_stage = -1
+	last = g.phase
+	if _arg("pics", "") != "":
+		var every := int(_arg("every", "60")); var from := int(_arg("from", "120"))
+		if n > from and (n - from) % every == 0: get_viewport().get_texture().get_image().save_png("res://shots/%s_%02d.png" % [_arg("pics", "s"), (n - from) / every])
+		if n >= from + every * int(_arg("count", "12")): get_tree().quit()
+	elif g.phase == "end" or (s.half == 1 and _arg("halves", "2") == "1") or n > 60 * 900:
+		print(tag, "RESULT won %d  score %s  took %s  share %s  odd %s" % [s.won, s.score, s.took.map(func(x): return int(x)), res.keys().map(func(k): return "%s %d" % [k, res[k]]), seen]); get_tree().quit()
+## Online siege with one CPU at every PC: --crew role=host|guest guests=2 per=3 port= lag= jitter= loss= [drop=s] [together=1] [short=1] [pics=1]
+func _crew_test() -> void:
+	seed(int(_arg("seed", "1"))); var nt: Net = g.net; nt.lag = float(_arg("lag", "0")) / 1000.0; nt.jitter = float(_arg("jitter", "0")) / 1000.0; nt.loss = float(_arg("loss", "0")) / 100.0; nt.ver = int(_arg("ver", "0"))
+	var is_host := _arg("role", "host") == "host"; var pt := int(_arg("port", "27800")); var cr: Crew = nt.crew; g.pick = int(_arg("pick", "0")); g._menu.open_online(); var secs := float(_arg("secs", "95")); var ip := Net.hamachi() if Net.hamachi() != "" else "127.0.0.1"
+	if is_host:
+		print("HOST ", nt.start_host(pt, true)); cr.set_size(int(_arg("per", "2")))
+		while cr.people() < 1 + int(_arg("guests", "1")): await get_tree().process_frame
+		_expect("nobody can start before all are ready", not cr.can_start())
+	else:
+		nt.join("%s:%d" % [ip, pt])
+		while nt.state == "joining": await get_tree().process_frame
+		print("LINK %s %s" % [nt.state, nt.note]); if nt.state != "crew": get_tree().quit(); return
+		await _wait(0.6); var i := cr.mine(); if _arg("together", "") != "" and i > 2: cr.change_side(); await _wait(0.8); _expect("a guest changes side", cr.mine() < 3)
+		cr.set_pick(int(_arg("pick", "0"))); cr.set_ready(true)
+	if is_host:
+		while not cr.can_start(): await get_tree().process_frame
+		await _wait(0.5)
+	_expect("the lobby is on screen", g._menu.lobby != null); if _arg("pics", "") != "": await _wait(0.5); _snap("lobby_%s" % _arg("role", "host"))
+	if is_host: cr.start()
+	while not nt.on and nt.state == "crew": await get_tree().process_frame
+	if _arg("cases", "") != "": await _crew_cases(is_host); nt.leave(); get_tree().quit(); return
+	var s: Siege = g.siege; s.cpu(g.f1); g.f1.brain.skill = 0.6; var was := ""; var halves := 0; var apart := 0.0; var cnt := 0; var worst := 0.0; var held := {}; var stall := 0.0; var t0 := Time.get_ticks_msec(); var hits := 0; var stages := []
+	_expect("each in their own place", g.f1.owner_id == nt.my_id() and not g.f1.puppet and g.fighters.size() == cr.size * 2); print("ME %s team %d  all %s" % [g.f1.d.model, g.f1.team, g.fighters.map(func(f): return "%s%s" % [f.d.model, "*" if f.puppet else ""])])
+	while nt.on:
+		var dt := get_process_delta_time()
+		if g.phase == "fight":
+			if is_host and _arg("short", "1") == "1": s.gate = minf(s.gate, 700.0); s.clock = minf(s.clock, 21.0); if s.stage == 1 and s.held() < 0.5: s.taken = [0.5, 0.5]
+			if was != "fight" + str(s.stage): was = "fight" + str(s.stage); stages.append("%d%d" % [s.half, s.stage])
+			for f: Fighter in g.fighters:
+				if not f.position.is_finite(): print("FAIL NAN"); get_tree().quit(1); return
+				if not f.puppet or not s.up(f): held[f] = 0.0; continue
+				var o := Vector2(f._npos.x - f.position.x, f._npos.z - f.position.z).length(); apart += o; cnt += 1; worst = maxf(worst, o)
+				held[f] = held.get(f, 0.0) + dt if f.get_meta("n", -1) == f.need_state and f.need_state > f.get_meta("ok", 0) else 0.0; f.set_meta("n", f.need_state); stall = maxf(stall, held[f])
+		elif g.phase in ["turn", "end"] and was != g.phase:
+			was = g.phase; halves += 1; print("HALF %d %s  falls caused %s" % [s.half, s.told(s.half), g.fighters.map(func(f): return f.wins)])
+			if was == "end": print("RESULT won %d  %s" % [s.won, s.score.map(func(x): return snappedf(x, 0.01))])
+		if _arg("pics", "") != "" and g.phase == "fight" and Engine.get_process_frames() % 300 == 0: get_viewport().get_texture().get_image().save_png("res://shots/net_%s_%02d.png" % [_arg("role", "host"), shot_i]); shot_i += 1
+		if _arg("drop", "") != "" and Time.get_ticks_msec() - t0 > 1000.0 * float(_arg("drop", "0")): print("LEAVING"); nt.leave(); get_tree().quit(); return
+		if Time.get_ticks_msec() - t0 > 1000.0 * secs: print("TIME UP"); break
+		await get_tree().process_frame
+	print("STAGES %s  drift avg %.2f max %.2f m  snaps %d  ping %d  parries %d hits %d  owners %s" % [stages, apart / maxi(cnt, 1), worst, nt.snaps, nt.ping(), g.f1.stats.parries, g.f1.stats.hits, g.fighters.map(func(f): return f.owner_id == 1)])
+	await get_tree().create_timer(0.8).timeout; print("AFTER state=%s lobby=%s note=%s seats=%s" % [nt.state, g._menu.lobby != null, nt.note, cr.seats.map(func(x): return x.num)])
+	await get_tree().create_timer(1.5 if is_host else 0.2).timeout; nt.leave(); get_tree().quit()
+## Pictures of the breach in the three against three layout: --siege tour=1
+func _fort_tour() -> void:
+	g._menu.visible = false; g.start_siege([0, 2, 4, 1, 3, 5]); await _wait(1.8); for f: Fighter in g.fighters: f.brain = Brain.new()
+	var c := Camera3D.new(); c.fov = 70; g.add_child(c); c.current = true; g.hud.visible = false
+	for k in 2:
+		for v in [["field", Vector3(1, 3.2, 27), Vector3(-10, 0.8, 18.5)], ["gap", Vector3(-15.0, 2.4, 20.4), Vector3(-17.6, 1.2, 8)], ["flank", Vector3(-17.6, 2.3, 10), Vector3(-15.5, 1.0, -3)], ["breach", Vector3(-19.0, 2.2, 0.5), Vector3(-5, 1.0, 0)], ["yard", Vector3(4, 5.5, -10), Vector3(-6, 0.2, 2)]]:
+			if k == 0 and v[0] != "field": continue
+			c.position = v[1]; c.look_at(v[2]); await _wait(0.5); _snap("%s%d" % [v[0], k])
+		g.siege._advance(); await _wait(2.0)
+	get_tree().quit()
+## Every kind of blow between PCs. Fighter 0 is the host, 1 the host's CPU, 2 the first guest, 3 the second, who only watches. All three print what they see.
+func _crew_cases(is_host: bool) -> void:
+	var f: Array = g.fighters; var me: Fighter = g.f1; var h := Hold.new(); var s: Siege = g.siege; for x: Fighter in f: x.brain = Brain.new()
+	me.brain = h; while g.phase != "fight": await get_tree().process_frame
+	var t0 := Time.get_ticks_msec(); var at := func(t: float) -> void: while Time.get_ticks_msec() - t0 < t * 1000.0: await get_tree().process_frame
+	var put := func(i: int, x: float, z: float, y: float) -> void:
+		var q: Fighter = f[i]; if not q.puppet: q._to_move(); q.position = Vector3(x, 0, z); q.yaw = y; q.hp = q.d.hp; q.qi = q.d.qi; q.invuln = 0.0; q.vel = Vector3.ZERO; q.guarding = false; q._buf = ""
+	var far := func() -> void: put.call(0, 0, 28.2, PI); put.call(1, -6, 35, PI); put.call(2, 0, 26.8, 0.0); put.call(3, 6, 35, PI); for q: Fighter in f: if not q.puppet: q.locked = true; q.foe = f[2] if q.nid < 2 else f[0]
+	var hit := func(i: int, m: String) -> void: if not f[i].puppet: f[i].start_move(m)
+	var l: String = f[0].d.light[0]; var l1: String = f[1].d.light[0]; var l2: String = f[2].d.light[0]; var guest: bool = me == f[2]
+	await at.call(0.5); far.call(); await at.call(1.5); hit.call(0, l); await at.call(3.0); print("CASE host strikes guest: ", f[2].hp < f[2].d.hp, "  hp ", int(f[2].hp))
+	far.call(); put.call(1, 1.3, 26.8, -PI / 2); await at.call(4.0); if is_host: f[1].foe = f[2]
+	hit.call(1, l1); await at.call(5.5); print("CASE the host's CPU strikes guest: ", f[2].hp < f[2].d.hp, "  hp ", int(f[2].hp))
+	far.call(); await at.call(6.0); if guest: h.on = true
+	await at.call(6.6); hit.call(0, l); await at.call(7.05); print("CASE blocked: ", f[2].hp > f[2].d.hp * 0.95 and f[2].hp < f[2].d.hp); await at.call(8.0); h.on = false; await at.call(8.4)
+	far.call(); await at.call(9.2); hit.call(0, "h1"); var hurt := 999.0
+	while Time.get_ticks_msec() - t0 < 10900:
+		if guest and f[0].st == Fighter.S.ATTACK and f[0].threat() < 0.08: h.on = true
+		if f[0].st == Fighter.S.REACT: hurt = minf(hurt, f[0].qi)
+		await get_tree().process_frame
+	h.on = false; print("CASE parried, and it cost the attacker: ", f[2].hp == f[2].d.hp, "  ", hurt < 999.0)
+	await at.call(11.5); far.call(); await at.call(12.2); hit.call(2, l2); await at.call(13.7); print("CASE guest strikes host: ", f[0].hp < f[0].d.hp, "  hp ", int(f[0].hp))
+	far.call(); put.call(1, 0, 28.2, PI); put.call(0, -6, 35, PI); await at.call(14.4); if guest: me.foe = f[1]
+	hit.call(2, l2); await at.call(15.9); print("CASE guest strikes the host's CPU: ", f[1].hp < f[1].d.hp, "  hp ", int(f[1].hp))
+	far.call(); await at.call(16.6); hit.call(0, "grab"); await at.call(17.35); print("CASE grabbed: ", f[2].st == Fighter.S.HELD and f[0].st == Fighter.S.EXEC, "  by the right one ", f[2].foe == f[0]); await at.call(20.0); print("CASE thrown: ", f[2].hp < f[2].d.hp, "  hp ", int(f[2].hp), "  both free ", f[0].st != Fighter.S.EXEC and f[2].st != Fighter.S.HELD)
+	await at.call(20.6); far.call(); await at.call(21.2); if guest: me._break(f[0])
+	await at.call(21.7); if is_host: me.press("execute")
+	await at.call(22.3); print("CASE executed: ", f[2].st == Fighter.S.HELD and f[0].st == Fighter.S.EXEC); await at.call(26.0); print("CASE after it: hp ", int(f[2].hp), "  free ", f[0].can_act())
+	await at.call(26.5); far.call(); if guest: me.hp = 5.0
+	await at.call(27.2); hit.call(0, l); await at.call(28.4); print("CASE fallen: ", f[2].st == Fighter.S.DEAD and s.back.has(f[2]) and f[0].wins == 1, "  gate ", int(s.gate))
+	await at.call(29.0); if is_host: me.position = Vector3(0, 0, 18.2); me.yaw = PI
+	await at.call(29.7); hit.call(0, l); await at.call(30.6); far.call(); put.call(0, 1.0, 18.2, PI); put.call(3, 0, 18.4, PI) # only the attackers can hurt the gate
+	await at.call(31.0); print("CASE the gate was struck: ", s.gate < s.gate_full(), "  ", int(s.gate))
+	await at.call(40.5); print("CASE back again: ", s.up(f[2]) and f[2].hp == f[2].d.hp and f[2].rig.visible and f[2].st != Fighter.S.DEAD, "  life ", f[2].life)
+	if is_host: s.gate = 0.0
+	await at.call(41.5); print("CASE the gate falls: ", s.stage == 1); if is_host: s.taken = [1.0, 1.0]
+	await at.call(42.6); print("CASE the keep opens: ", s.stage == 2); put.call(2, 0, -26, PI); await at.call(43.6); print("CASE a guest walks in the keep: ", f[2].position.z < -20.0); print("DONE")
+	await get_tree().create_timer(1.0 if is_host else 0.3).timeout
+## The player's side of a siege: targets, lock-on, the gate, falling and coming back
+func _siege_test() -> void:
+	g._menu.visible = false; g.pick = 0; g.start_siege([0, 2, 1, 3]); await _wait(2.0); var s: Siege = g.siege; var p: Fighter = g.f1; var h := Brain.Human.new(); h.game = g; p.brain = h
+	for i in range(1, 4): g.fighters[i].brain = Brain.new()
+	var al: Fighter = g.fighters[1]; var e1: Fighter = g.fighters[2]; var e2: Fighter = g.fighters[3]
+	var put := func(f: Fighter, x: float, z: float, y: float) -> void: f._to_move(); f.position = Vector3(x, 0, z); f.yaw = y; f.hp = f.d.hp; f.qi = f.d.qi; f.invuln = 0.0; f.vel = Vector3.ZERO
+	_expect("four fighters, two a side", g.fighters.size() == 4 and g.enemies(p) == [e1, e2] and g.enemies(e1) == [p, al])
+	put.call(al, -7, 34, PI); put.call(e1, 0.9, 25, 0); put.call(e2, -0.9, 25, 0); put.call(p, 0, 26.6, PI); await _wait(0.4)
+	_expect("locks on by itself when they are close", p.locked and p.foe in [e1, e2])
+	var was := p.foe; await _tap(KEY_V); _expect("V switches to the other enemy", p.locked and p.foe != was and p.foe in [e1, e2]); await _wait(0.4)
+	_mouse(MOUSE_BUTTON_WHEEL_DOWN, true); _mouse(MOUSE_BUTTON_WHEEL_DOWN, false); await _wait(0.1); _expect("so does the mouse wheel", p.foe == was)
+	await _tap(KEY_T); _expect("T lets go", not p.locked); await _wait(0.6); _expect("and it stays let go", not p.locked); await _tap(KEY_T); _expect("T locks on again", p.locked)
+	put.call(p, 0, 26.2, PI); put.call(e1, 0.45, 25.1, 0); put.call(e2, -0.45, 25.1, 0); al.position = Vector3(0, 0, 25.0); var both := false
+	for m: String in p.d.moves: # some sweep of the many must catch two people standing side by side
+		if both or p.d.moves[m].get("hits", []).is_empty() or m in ["a1", "a2", "stab"]: continue
+		put.call(p, 0, 26.2, PI); put.call(e1, 0.45, 25.1, 0); put.call(e2, -0.45, 25.1, 0); p.start_move(m); await _wait(1.7); both = e1.hp < e1.d.hp and e2.hp < e2.d.hp
+	_expect("one wide blow reaches both enemies", both); _expect("but never a friend", al.hp == al.d.hp)
+	al.position = Vector3(-7, 0, 34); put.call(e1, 0, 25, 0); put.call(e2, 0, 28.0, PI); put.call(p, 0, 26.5, 0.0); s._lock(e1); await _wait(0.4); e2.foe = p; p.yaw = 0.0
+	put.call(e2, 1.6, 26.5, -PI / 2); p.foe = e1; e2.foe = p; e2.start_move("crimson"); while e2.threat() > 0.15: await get_tree().process_frame
+	await _tap(KEY_SHIFT); await _wait(0.1); _expect("a perfect dodge of someone else's red attack steps behind THEM", p.stats.veils == 1 and p.foe == e2 and e2.react == "veiled"); await _wait(1.8)
+	put.call(p, 0, 26.5, PI); put.call(e1, 0, 23, 0); put.call(e2, 0.4, 25.0, 0); e2._break(p); s._lock(e1); await _wait(0.5); await _tap(KEY_E); await _wait(0.1); _expect("E executes whoever is broken nearby", p.st == Fighter.S.EXEC and p.foe == e2 and e2.st == Fighter.S.HELD)
+	s.cycle(1); _expect("no switching in the middle of it", p.foe == e2); await _wait(3.6); _expect("both get out of it", p.can_act() and (e2.can_act() or not s.up(e2)))
+	put.call(e1, 8, 36, 0); put.call(e2, -8, 36, 0); put.call(p, 0, 18.2, PI); await _wait(0.3); if p.locked: await _tap(KEY_T)
+	p._aim = Vector3(0, 0, -1); p.yaw = PI; var g0 := s.gate; await _tap(KEY_J); await _wait(0.6); _expect("blows damage the gate", s.gate < g0)
+	p.position = Vector3(0, 0, 12); await _wait(0.1); _expect("nobody passes the closed gate", p.position.z > 16.0)
+	put.call(e1, 0, 25, 0); put.call(p, 0, 26.4, PI); p.hp = 1.0; e1.foe = p; e1.start_move("l1"); await _wait(1.0); _expect("a fallen player is out of the fight", not s.up(p) and s.back.has(p)); await _wait(2.6); _expect("the camera follows the ally", g._eye() == al)
+	await _wait(4.5); _expect("and comes back", s.up(p) and p.hp == p.d.hp and p.position.z > 30.0)
+	p.position = Vector3(4.9, 0, 17.0); await _wait(0.1); _expect("the towers are solid", not s.solid(p.position))
+	s.gate = 0.0; await _wait(0.3); _expect("a broken gate opens the courtyard", s.stage == 1); p.position = Vector3(0, 0, 14); await _wait(0.1); _expect("and the way through", absf(p.position.z - 14.0) < 0.5)
+	put.call(p, 0, 0, PI); await _wait(1.0); _expect("standing in the ring takes it", s.taken[0] > 0.02); var tk: float = s.taken[0]; put.call(e1, 3, 1, 0); await _wait(1.0); _expect("an enemy in it stops that", s.contested[0] and s.taken[0] - tk < 0.02)
+	put.call(e1, 9, -9, 0); s.taken[0] = 0.99; await _wait(1.0); _expect("taking it opens the keep", s.stage == 2)
+	put.call(p, 0, -24, PI); for e: Fighter in [e1, e2]: put.call(e, 0, -25.2, 0); e.hp = 0.0; e._die(p)
+	await _wait(0.4); _expect("both beaten: the fortress falls", s.score[0] == 3.0 and g.phase == "turn"); await _wait(6.8); _expect("then you defend", s.half == 1 and g.phase == "fight" and not s.attacks(p) and p.position.z < 21.0)
+	s.clock = 0.0; await _wait(0.3); _expect("time runs out for them: victory", g.phase == "end" and s.won == 0)
+	g.quit_to_menu(); g.start_match("cpu"); await _wait(0.2); _expect("duels are duels again", not g.teams and g.enemies(g.f1) == [g.f2] and g.f1.rig._detail == 1.0); get_tree().quit()
 ## Walks one way: f b l r, or runs: s
 class Stroll extends Brain:
 	var way := "f"
@@ -630,6 +804,7 @@ func _process(dt: float) -> void:
 	if g._dev == "--net": return
 	var real := dt / maxf(Engine.time_scale, 0.01); t += real; n += 1
 	if _arg("table", "") != "": _tally()
+	if g._dev == "--siege": _siege_watch(dt); return
 	for f: Fighter in [g.f1, g.f2]:
 		if f.st == Fighter.S.ATTACK or f.st == Fighter.S.EXEC: seen[f.d.model + "/" + f.move] = true
 		elif f.st == Fighter.S.REACT: seen[f.d.model + "/@" + f.react] = true

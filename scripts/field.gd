@@ -31,7 +31,7 @@ func covers(f: Fighter, p: Vector3) -> int:
 ## Seconds until something goes off under this fighter, or 99
 func danger(f: Fighter) -> float:
 	var s := 99.0
-	for m in marks: if m.o != f and m.fuse > 0.0 and _flat(m.p, f.position) < BLAST + f.d.radius: s = minf(s, m.fuse)
+	for m in marks: if m.o.team != f.team and m.fuse > 0.0 and _flat(m.p, f.position) < BLAST + f.d.radius: s = minf(s, m.fuse)
 	return s
 static func _flat(a: Vector3, b: Vector3) -> float: return Vector2(a.x - b.x, a.z - b.z).length()
 func plant(f: Fighter, at: Vector3) -> void:
@@ -66,7 +66,7 @@ func double_of(f: Fighter) -> Dictionary:
 func burst(d: Dictionary, by: Fighter) -> void:
 	if game.net.on and by: # whoever cut it says so, and both PCs see it burst
 		if by.puppet: return
-		game.net.paper()
+		game.net.paper(d.o)
 	doubles.erase(d); d.n.visible = false; var at: Vector3 = d.p + Vector3(0, 1.1, 0)
 	for k in 3: game.fx.ink(at + Vector3(0, 0.35 * (k - 1), 0), Vector3.UP, 1.2, Color(0.80, 0.77, 0.68))
 	game.fx.ring(d.p + Vector3(0, 0.1, 0), BURST, PAPER); game.fx.flash(at, 2.0, Color(1.0, 0.75, 0.45)); game.sfx.play("veil", at, 1.4); game.sfx.play("thud", at, 1.3); game.shake(0.18)
@@ -85,6 +85,6 @@ func step(dt: float) -> void:
 		d.n.global_transform = Transform3D(Basis(Vector3.UP, 0.03 * sin(d.life * 7.0)) * x.basis * Basis.from_scale(Vector3(1.0, 0.15 + 0.85 * k, 1.0)), x.origin)
 		if d.life <= 0.0: d.n.visible = false; game.fx.ink(d.p + Vector3(0, 0.4, 0), Vector3.UP, 0.6, Color(0.80, 0.77, 0.68)); doubles.remove_at(i)
 func _erupt(m: Dictionary) -> void:
-	var at: Vector3 = m.p; var foe: Fighter = m.o.foe; _drop(m)
-	game.fx.ring(at + Vector3(0, 0.08, 0), BLAST, SOUL); game.fx.flash(at + Vector3(0, 0.9, 0), 2.6, SOUL, 0.28); game.fx.sparks(at + Vector3(0, 0.4, 0), Vector3.UP, 2.0, SOUL); game.fx.dust(at + Vector3(0, 0.1, 0), 0.9); game.sfx.play("quake", at, 1.25); game.shake(0.22)
-	if game.phase == "fight" and _flat(foe.position, at) < BLAST + foe.d.radius * 0.5 and foe.height() < 1.0: foe.take_hit(m.o, BLAST_HIT[0], BLAST_HIT[1], "heavy", "normal", foe.rig.chest_w, true)
+	var at: Vector3 = m.p; _drop(m)
+	game.fx.ring(at + Vector3(0, 0.08, 0), BLAST, SOUL); game.fx.flash(at + Vector3(0, 0.9, 0), 2.6, SOUL, 0.28); game.fx.sparks(at + Vector3(0, 0.4, 0), Vector3.UP, 2.0, SOUL); game.fx.dust(at + Vector3(0, 0.1, 0), 0.9); game.sfx.play("quake", at, 1.25); if game.near_eye(at): game.shake(0.22)
+	for foe: Fighter in game.enemies(m.o): if game.phase == "fight" and _flat(foe.position, at) < BLAST + foe.d.radius * 0.5 and foe.height() < 1.0: foe.take_hit(m.o, BLAST_HIT[0], BLAST_HIT[1], "heavy", "normal", foe.rig.chest_w, true)
